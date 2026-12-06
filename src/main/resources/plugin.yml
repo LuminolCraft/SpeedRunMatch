@@ -1,0 +1,8 @@
+name: SpeedRunMatch
+version: '${version}'
+
+main: com.luminolcraft.speedRunMatch.Main
+api-version: '26.3'
+load: POSTWORLD
+
+authors: [ NatJerry ]
