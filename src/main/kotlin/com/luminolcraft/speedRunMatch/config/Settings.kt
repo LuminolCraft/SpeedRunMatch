@@ -57,9 +57,9 @@ data class WorldKeys(
 
 data class TeleportLocation(
     val world: String,
-    val x: Double,
-    val y: Double,
-    val z: Double,
+    val x: Int,
+    val y: Int,
+    val z: Int,
     val yaw: Float,
     val pitch: Float
 )
@@ -186,9 +186,9 @@ class Settings(private val logger: Logger, private val configFile: File) {
         changed = ensureString("worlds.end", DEFAULT_END_WORLD, emptyList()) || changed
 
         changed = ensureString("teleport-location.world", DEFAULT_LOBBY_WORLD, COMMENT_TELEPORT) || changed
-        changed = ensureDouble("teleport-location.x", 0.5, emptyList()) || changed
-        changed = ensureDouble("teleport-location.y", 100.0, emptyList()) || changed
-        changed = ensureDouble("teleport-location.z", 0.5, emptyList()) || changed
+        changed = ensureInt("teleport-location.x", 0, emptyList()) || changed
+        changed = ensureInt("teleport-location.y", 100, emptyList()) || changed
+        changed = ensureInt("teleport-location.z", 0, emptyList()) || changed
         changed = ensureDouble("teleport-location.yaw", 0.0, emptyList()) || changed
         changed = ensureDouble("teleport-location.pitch", 0.0, emptyList()) || changed
 
@@ -311,9 +311,9 @@ class Settings(private val logger: Logger, private val configFile: File) {
 
         teleportLocation = TeleportLocation(
             config.getString("teleport-location.world")?.trim().orEmpty().ifEmpty { DEFAULT_LOBBY_WORLD },
-            loadNumber("teleport-location.x", 0.5),
-            loadNumber("teleport-location.y", 100.0),
-            loadNumber("teleport-location.z", 0.5),
+            loadInt("teleport-location.x", 0, -29_999_984..29_999_984),
+            loadInt("teleport-location.y", 100, -64..319),
+            loadInt("teleport-location.z", 0, -29_999_984..29_999_984),
             loadNumber("teleport-location.yaw", 0.0).toFloat(),
             loadNumber("teleport-location.pitch", 0.0).toFloat()
         )
