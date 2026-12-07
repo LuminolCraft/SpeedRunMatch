@@ -4,5 +4,18 @@ version: '${version}'
 main: com.luminolcraft.speedRunMatch.Main
 api-version: '26.3'
 load: POSTWORLD
+folia-supported: true
+depend: [Worlds]
 
 authors: [ NatJerry ]
+
+commands:
+  speedrun:
+    aliases: [ sr ]
+    description: SpeedRunMatch main command
+
+permissions:
+  speedrunmatch.admin:
+    default: op
+  speedrunmatch.play:
+    default: true
