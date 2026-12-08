@@ -94,6 +94,7 @@ class Lang(private val logger: Logger, private val configFile: File) {
             "general.database-error" to "<red>数据库操作失败，请稍后再试。</red>",
             "general.reload-success" to "<green>配置与语言文件已重载。</green> <gray>数据库配置变更需重启服务器生效。</gray>",
             "general.setlocation-success" to "<green>大厅传送点已保存。</green>",
+            "general.setw-success" to "<green>等待区已保存：<white><world></white> <white><x></white>, <white><y></white>, <white><z></white></green>",
             "general.not-in-match" to "<red>你当前不在比赛中。</red>",
 
             "command.help" to listOf(
@@ -103,6 +104,7 @@ class Lang(private val logger: Logger, private val configFile: File) {
                 "<gray>/sr team accept <玩家> <white>接受组队邀请",
                 "<gray>/sr team deny <玩家> <white>拒绝组队邀请",
                 "<gray>/sr setlocation <white>设置大厅传送点",
+                "<gray>/sr setw <white>设置等待区位置",
                 "<gray>/sr reload <white>重载配置与语言文件"
             ),
 

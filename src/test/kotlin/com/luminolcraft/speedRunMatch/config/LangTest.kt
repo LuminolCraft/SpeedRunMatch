@@ -28,7 +28,7 @@ class LangTest {
         assertTrue(lang.raw("prefix").contains("速通大赛"))
         val prefix = PlainTextComponentSerializer.plainText().serialize(lang.component("prefix"))
         assertTrue(prefix.contains("速通大赛"))
-        assertEquals(7, lang.rawLines("command.help").size)
+        assertEquals(8, lang.rawLines("command.help").size)
         assertEquals(5, lang.lines("menu.stats-lore").size)
         assertTrue(langFile.readText(Charsets.UTF_8).contains("补给已空投"))
     }

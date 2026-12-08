@@ -11,6 +11,8 @@ import java.util.logging.Level
 import java.util.logging.Logger
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class SettingsTest {
@@ -122,6 +124,36 @@ class SettingsTest {
 
         assertEquals(10, settings.teams.size)
         assertTrue(settings.teamsValid)
+    }
+
+    @Test
+    fun `waiting location is generated and parsed`() {
+        val settings = settings()
+        val waiting = settings.waitingLocation
+
+        assertNotNull(waiting)
+        assertEquals("world", waiting.world)
+        assertEquals(0, waiting.x)
+        assertEquals(64, waiting.y)
+        assertEquals(0, waiting.z)
+        assertEquals(0.0f, waiting.yaw)
+        assertEquals(0.0f, waiting.pitch)
+    }
+
+    @Test
+    fun `invalid waiting location disables waiting teleport`() {
+        settings()
+
+        var config = YamlConfiguration.loadConfiguration(configFile)
+        config.set("waiting-location.world", "")
+        config.save(configFile)
+        assertNull(settings().waitingLocation)
+
+        config = YamlConfiguration.loadConfiguration(configFile)
+        config.set("waiting-location.world", "world")
+        config.set("waiting-location.x", 99_999_999)
+        config.save(configFile)
+        assertNull(settings().waitingLocation)
     }
 
     @Test

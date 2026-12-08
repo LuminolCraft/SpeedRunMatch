@@ -64,6 +64,15 @@ data class TeleportLocation(
     val pitch: Float
 )
 
+data class WaitingLocation(
+    val world: String,
+    val x: Int,
+    val y: Int,
+    val z: Int,
+    val yaw: Float,
+    val pitch: Float
+)
+
 enum class DisconnectBehavior { REJOIN, SPECTATE }
 
 /**
@@ -100,6 +109,10 @@ class Settings(private val logger: Logger, private val configFile: File) {
     lateinit var worldKeys: WorldKeys
         private set
     lateinit var teleportLocation: TeleportLocation
+        private set
+
+    /** 等待区位置；任一字段缺失/非法时为 null，加入队列时不传送。 */
+    var waitingLocation: WaitingLocation? = null
         private set
     lateinit var database: DatabaseConfig
         private set
@@ -187,10 +200,17 @@ class Settings(private val logger: Logger, private val configFile: File) {
 
         changed = ensureString("teleport-location.world", DEFAULT_LOBBY_WORLD, COMMENT_TELEPORT) || changed
         changed = ensureInt("teleport-location.x", 0, emptyList()) || changed
-        changed = ensureInt("teleport-location.y", 100, emptyList()) || changed
+        changed = ensureInt("teleport-location.y", DEFAULT_LOCATION_Y, emptyList()) || changed
         changed = ensureInt("teleport-location.z", 0, emptyList()) || changed
         changed = ensureDouble("teleport-location.yaw", 0.0, emptyList()) || changed
         changed = ensureDouble("teleport-location.pitch", 0.0, emptyList()) || changed
+
+        changed = ensureString("waiting-location.world", DEFAULT_LOBBY_WORLD, COMMENT_WAITING) || changed
+        changed = ensureInt("waiting-location.x", 0, emptyList()) || changed
+        changed = ensureInt("waiting-location.y", DEFAULT_LOCATION_Y, emptyList()) || changed
+        changed = ensureInt("waiting-location.z", 0, emptyList()) || changed
+        changed = ensureDouble("waiting-location.yaw", 0.0, emptyList()) || changed
+        changed = ensureDouble("waiting-location.pitch", 0.0, emptyList()) || changed
 
         changed = ensureString("database.type", "sqlite", COMMENT_DATABASE) || changed
         changed = ensureString("database.table", DEFAULT_TABLE, emptyList()) || changed
@@ -311,14 +331,30 @@ class Settings(private val logger: Logger, private val configFile: File) {
 
         teleportLocation = TeleportLocation(
             config.getString("teleport-location.world")?.trim().orEmpty().ifEmpty { DEFAULT_LOBBY_WORLD },
-            loadInt("teleport-location.x", 0, -29_999_984..29_999_984),
-            loadInt("teleport-location.y", 100, -64..319),
-            loadInt("teleport-location.z", 0, -29_999_984..29_999_984),
+            loadInt("teleport-location.x", 0, HORIZONTAL_RANGE),
+            loadInt("teleport-location.y", 100, VERTICAL_RANGE),
+            loadInt("teleport-location.z", 0, HORIZONTAL_RANGE),
             loadNumber("teleport-location.yaw", 0.0).toFloat(),
             loadNumber("teleport-location.pitch", 0.0).toFloat()
         )
 
+        waitingLocation = loadWaitingLocation()
+
         database = loadDatabase()
+    }
+
+    private fun loadWaitingLocation(): WaitingLocation? {
+        val world = config.getString("waiting-location.world")?.trim().orEmpty()
+        if (world.isEmpty()) {
+            logger.warning("config.yml waiting-location.world 缺失或为空，加入等待队列时不会传送")
+            return null
+        }
+        val x = loadIntOrNull("waiting-location.x", HORIZONTAL_RANGE, "不传送") ?: return null
+        val y = loadIntOrNull("waiting-location.y", VERTICAL_RANGE, "不传送") ?: return null
+        val z = loadIntOrNull("waiting-location.z", HORIZONTAL_RANGE, "不传送") ?: return null
+        val yaw = loadNumberOrNull("waiting-location.yaw", "不传送") ?: return null
+        val pitch = loadNumberOrNull("waiting-location.pitch", "不传送") ?: return null
+        return WaitingLocation(world, x, y, z, yaw.toFloat(), pitch.toFloat())
     }
 
     private fun loadTeams(): List<TeamSettings> {
@@ -453,22 +489,28 @@ class Settings(private val logger: Logger, private val configFile: File) {
         )
     }
 
-    private fun loadInt(path: String, default: Int, range: IntRange): Int {
-        val raw = config.get(path) ?: return default
+    private fun loadInt(path: String, default: Int, range: IntRange): Int =
+        loadIntOrNull(path, range, default) ?: default
+
+    private fun loadIntOrNull(path: String, range: IntRange, fallback: Any): Int? {
+        val raw = config.get(path) ?: return null
         val value = (raw as? Number)?.toInt() ?: raw.toString().toIntOrNull()
         if (value == null || value !in range) {
-            warnFallback(path, raw, default)
-            return default
+            warnFallback(path, raw, fallback)
+            return null
         }
         return value
     }
 
-    private fun loadNumber(path: String, default: Double): Double {
-        val raw = config.get(path) ?: return default
+    private fun loadNumber(path: String, default: Double): Double =
+        loadNumberOrNull(path, default) ?: default
+
+    private fun loadNumberOrNull(path: String, fallback: Any): Double? {
+        val raw = config.get(path) ?: return null
         val value = (raw as? Number)?.toDouble() ?: raw.toString().toDoubleOrNull()
         if (value == null || !value.isFinite()) {
-            warnFallback(path, raw, default)
-            return default
+            warnFallback(path, raw, fallback)
+            return null
         }
         return value
     }
@@ -515,6 +557,9 @@ class Settings(private val logger: Logger, private val configFile: File) {
         private const val DEFAULT_NETHER_WORLD = "match_nether"
         private const val DEFAULT_END_WORLD = "match_the_end"
         private const val DEFAULT_LOBBY_WORLD = "world"
+        private const val DEFAULT_LOCATION_Y = 64
+        private val HORIZONTAL_RANGE = -29_999_984..29_999_984
+        private val VERTICAL_RANGE = -64..319
 
         private const val DEFAULT_TABLE = "speedrun_stats"
         private const val DEFAULT_SQLITE_FILE = "speedrunmatch.db"
@@ -604,6 +649,10 @@ class Settings(private val logger: Logger, private val configFile: File) {
             "命名空间非法时回退 speedrunmatch。"
         )
         private val COMMENT_TELEPORT = listOf("大厅传送点，/sr setlocation 会写回此处。")
+        private val COMMENT_WAITING = listOf(
+            "等待区位置，/sr setw 会写回此处；离开等待队列一律回大厅传送点。",
+            "任一字段非法或 world 为空/不存在时，加入等待队列不传送。"
+        )
         private val COMMENT_DATABASE = listOf("数据库类型：sqlite 或 mysql。变更后需重启。")
         private val COMMENT_MYSQL = listOf("MySQL 连接参数。")
         private val COMMENT_MYSQL_PROPERTIES = listOf(
