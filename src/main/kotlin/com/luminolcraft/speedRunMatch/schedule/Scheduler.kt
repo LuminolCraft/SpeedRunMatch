@@ -40,6 +40,14 @@ class Scheduler(private val plugin: Plugin) {
         entity.scheduler.runDelayed(plugin, { task() }, null, delayTicks)
     }
 
+    /** 实体固定频率任务；task 拿到 ScheduledTask 以便自己 cancel。 */
+    fun entityTimer(
+        entity: Entity,
+        delayTicks: Long,
+        periodTicks: Long,
+        task: (ScheduledTask) -> Unit
+    ): ScheduledTask? = entity.scheduler.runAtFixedRate(plugin, { task(it) }, null, delayTicks, periodTicks)
+
     fun async(task: () -> Unit) {
         Bukkit.getAsyncScheduler().runNow(plugin) { task() }
     }

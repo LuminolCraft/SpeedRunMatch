@@ -211,6 +211,7 @@ class PlayerManager(
      */
     fun onQuit(player: Player) {
         val matchPlayer = of(player)
+        plugin.matchManager.cancelRespawnWatch(player.uniqueId)
         when (matchPlayer.state) {
             PlayerState.WAITING -> {
                 matchPlayer.reset()

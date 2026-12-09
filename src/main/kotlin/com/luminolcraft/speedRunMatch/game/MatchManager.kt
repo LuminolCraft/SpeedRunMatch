@@ -19,6 +19,7 @@ import org.bukkit.GameMode
 import org.bukkit.World
 import org.bukkit.entity.Player
 import java.util.*
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -58,6 +59,9 @@ class MatchManager(
     /** 本局参赛者快照；结算以它为准，断线/离场玩家不移除。 */
     private val participants = CopyOnWriteArrayList<MatchParticipant>()
     private val ending = AtomicBoolean(false)
+
+    /** 待处理复活（去重）：轮询与 PlayerRespawnEvent 快速路径共用。 */
+    private val pendingRespawns: MutableSet<UUID> = ConcurrentHashMap.newKeySet()
 
     fun onWorldsPrepared(ready: Boolean) {
         phase = if (ready) MatchPhase.IDLE else MatchPhase.PREPARING
@@ -204,6 +208,10 @@ class MatchManager(
     /** 死亡判定：安全期内保装备并重置计时；安全期外出局转旁观；未进末地原版重生。 */
     fun handleDeath(player: Player): DeathOutcome {
         val matchPlayer = playerManager.of(player)
+        // Folia 不保证触发 PlayerRespawnEvent：死者挂实体轮询等复活
+        if (matchPlayer.state == PlayerState.GAMING || matchPlayer.state == PlayerState.WATCHING) {
+            watchRespawn(player)
+        }
         if (phase != MatchPhase.GAMING || matchPlayer.state != PlayerState.GAMING) return DeathOutcome.VANILLA
 
         val now = System.currentTimeMillis()
@@ -223,28 +231,47 @@ class MatchManager(
         return DeathOutcome.MATCH_CONTINUE
     }
 
-    /** 重生后处理：安全期外死亡转旁观；开局结束后的残留重生回大厅。 */
+    /** 快速路径：部分服务端仍会触发 PlayerRespawnEvent；与轮询共用 pending 集合去重。 */
     fun onRespawn(player: Player) {
-        scheduler.entityLater(player, 1L) {
-            val matchPlayer = playerManager.of(player)
-            if (matchPlayer.failed && matchPlayer.state == PlayerState.GAMING) {
-                matchPlayer.state = PlayerState.WATCHING
-                player.gameMode = GameMode.SPECTATOR
-                val target = randomSurvivor(player.uniqueId)
-                if (target != null) {
-                    player.teleportAsync(target.location)
-                } else {
-                    worldManager.endWorld?.spawnLocation?.let { player.teleportAsync(it) }
-                }
-                lang.send(player, "game.watching")
-                playerManager.refreshItems(player)
-            } else if (matchPlayer.state == PlayerState.IDLE && playerManager.inMatchWorld(player.world)) {
-                playerManager.clearRespawn(player)
-                playerManager.teleportToLobby(player)
-                playerManager.refreshItems(player)
-            } else {
-                playerManager.refreshItems(player)
+        if (!pendingRespawns.remove(player.uniqueId)) return
+        scheduler.entityLater(player, 1L) { afterRespawn(player) }
+    }
+
+    fun cancelRespawnWatch(uuid: UUID) {
+        pendingRespawns.remove(uuid)
+    }
+
+    /** 每名死者一个实体固定频率任务；复活后自取消，玩家断线时实体退休任务自动失效。 */
+    private fun watchRespawn(player: Player) {
+        if (!pendingRespawns.add(player.uniqueId)) return
+        scheduler.entityTimer(player, 1L, 10L) { task ->
+            if (!player.isDead) {
+                task.cancel()
+                if (pendingRespawns.remove(player.uniqueId)) afterRespawn(player)
             }
+        }
+    }
+
+    /** 复活后处理（实体线程）：安全期外死亡转旁观；开局结束后的残留重生回大厅。 */
+    private fun afterRespawn(player: Player) {
+        val matchPlayer = playerManager.of(player)
+        if (phase == MatchPhase.GAMING && matchPlayer.failed && matchPlayer.state == PlayerState.GAMING) {
+            matchPlayer.state = PlayerState.WATCHING
+            player.gameMode = GameMode.SPECTATOR
+            val target = randomSurvivor(player.uniqueId)
+            if (target != null) {
+                player.teleportAsync(target.location)
+            } else {
+                worldManager.endWorld?.spawnLocation?.let { player.teleportAsync(it) }
+            }
+            lang.send(player, "game.watching")
+            playerManager.refreshItems(player)
+        } else if (matchPlayer.state == PlayerState.IDLE && playerManager.inMatchWorld(player.world)) {
+            playerManager.clearRespawn(player)
+            playerManager.teleportToLobby(player)
+            playerManager.refreshItems(player)
+        } else {
+            playerManager.refreshItems(player)
         }
     }
 
