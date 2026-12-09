@@ -52,8 +52,8 @@ class ChatManager(private val settings: Settings, private val lang: Lang) {
     }
 
     fun teamName(teamId: String): Component {
-        val team = settings.teams.firstOrNull { it.id == teamId } ?: return Component.text(teamId)
-        return runCatching { miniMessage.deserialize(team.name) }.getOrElse { Component.text(team.id) }
+        (val id, val name) = settings.teams.firstOrNull { it.id == teamId } ?: return Component.text(teamId)
+        return runCatching { miniMessage.deserialize(name) }.getOrElse { Component.text(id) }
     }
 
     companion object {

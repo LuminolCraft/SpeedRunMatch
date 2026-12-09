@@ -119,10 +119,13 @@ class Lang(private val logger: Logger, private val configFile: File) {
             "general.player-only" to "<red>该命令只能由玩家执行。</red>",
             "general.unknown-subcommand" to "<red>未知子命令，使用 <white>/sr</white> 查看帮助。</red>",
             "general.database-error" to "<red>数据库操作失败，请稍后再试。</red>",
-            "general.reload-success" to "<green>配置与语言文件已重载。</green> <gray>数据库配置变更需重启服务器生效。</gray>",
+            "general.reload-success" to "<green>配置与语言文件已重载。</green>",
+            "general.database-restart" to "<yellow>数据库配置已变更，需要重启服务器生效。</yellow>",
+            "general.reload-failed" to "<red>重载失败，请查看控制台日志。</red>",
             "general.setlocation-success" to "<green>大厅传送点已保存。</green>",
             "general.setw-success" to "<green>等待区已保存：<white><world></white> <white><x></white>, <white><y></white>, <white><z></white></green>",
             "general.not-in-match" to "<red>你当前不在比赛中。</red>",
+            "command.usage-team" to "<gray>用法：<white>/sr team accept|deny <玩家></white>",
 
             "command.help" to listOf(
                 "<gradient:#00E5FF:#00FFAA>速通大赛指令</gradient>",

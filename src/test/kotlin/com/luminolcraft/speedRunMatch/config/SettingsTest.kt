@@ -157,6 +157,54 @@ class SettingsTest {
     }
 
     @Test
+    fun `update waiting location writes ints and reloads runtime`() {
+        val settings = settings()
+
+        settings.updateWaitingLocation("world_nether", 10, 70, -5, 90f, 45f)
+
+        val waiting = settings.waitingLocation
+        assertNotNull(waiting)
+        assertEquals("world_nether", waiting.world)
+        assertEquals(10, waiting.x)
+        assertEquals(70, waiting.y)
+        assertEquals(-5, waiting.z)
+        assertEquals(90f, waiting.yaw)
+        assertEquals(45f, waiting.pitch)
+
+        val config = YamlConfiguration.loadConfiguration(configFile)
+        assertEquals("world_nether", config.getString("waiting-location.world"))
+        assertEquals(10, config.getInt("waiting-location.x"))
+        assertEquals(70, config.getInt("waiting-location.y"))
+        assertEquals(-5, config.getInt("waiting-location.z"))
+        assertEquals(90.0, config.getDouble("waiting-location.yaw"))
+    }
+
+    @Test
+    fun `update teleport location writes and reloads runtime`() {
+        val settings = settings()
+
+        settings.updateTeleportLocation("world", 1, 200, -3, 180f, 0f)
+
+        assertEquals("world", settings.teleportLocation.world)
+        assertEquals(1, settings.teleportLocation.x)
+        assertEquals(200, settings.teleportLocation.y)
+        assertEquals(-3, settings.teleportLocation.z)
+        assertEquals(180f, settings.teleportLocation.yaw)
+
+        val config = YamlConfiguration.loadConfiguration(configFile)
+        assertEquals(200, config.getInt("teleport-location.y"))
+    }
+
+    @Test
+    fun `blank waiting world after update disables waiting teleport`() {
+        val settings = settings()
+
+        settings.updateWaitingLocation("", 0, 64, 0, 0f, 0f)
+
+        assertNull(settings.waitingLocation)
+    }
+
+    @Test
     fun `reload keeps user values and restores missing defaults`() {
         settings()
 

@@ -1,6 +1,7 @@
 package com.luminolcraft.speedRunMatch
 
 import com.luminolcraft.speedRunMatch.chat.ChatManager
+import com.luminolcraft.speedRunMatch.command.SpeedRunCommand
 import com.luminolcraft.speedRunMatch.config.Lang
 import com.luminolcraft.speedRunMatch.config.Settings
 import com.luminolcraft.speedRunMatch.data.Database
@@ -74,7 +75,7 @@ class Main : JavaPlugin() {
         database = Database(logger, settings.database, dataFolder)
         database.connect()
 
-        statsRepository = StatsRepository(logger, database, Executor { task -> scheduler.async { task.run() } })
+        statsRepository = StatsRepository(logger, database) { task -> scheduler.async { task.run() } }
         statsRepository.init()
 
         worldManager = WorldManager(this, settings, lang, scheduler)
@@ -109,6 +110,12 @@ class Main : JavaPlugin() {
         server.pluginManager.registerEvents(WorldListener(playerManager, worldManager, settings, lang), this)
         server.pluginManager.registerEvents(EntityListener(matchManager), this)
         server.pluginManager.registerEvents(ChatListener(chatManager, playerManager), this)
+
+        getCommand("speedrun")?.let { command ->
+            val executor = SpeedRunCommand(this)
+            command.setExecutor(executor)
+            command.tabCompleter = executor
+        }
 
         worldManager.prepare { ready -> matchManager.onWorldsPrepared(ready) }
 

@@ -122,6 +122,32 @@ class Settings(private val logger: Logger, private val configFile: File) {
         load()
     }
 
+    /** /sr setlocation：把 sender 的整数坐标写回 teleport-location 并重载。 */
+    fun updateTeleportLocation(world: String, x: Int, y: Int, z: Int, yaw: Float, pitch: Float) {
+        val fileConfig = YamlConfiguration.loadConfiguration(configFile)
+        fileConfig.set("teleport-location.world", world)
+        fileConfig.set("teleport-location.x", x)
+        fileConfig.set("teleport-location.y", y)
+        fileConfig.set("teleport-location.z", z)
+        fileConfig.set("teleport-location.yaw", yaw.toDouble())
+        fileConfig.set("teleport-location.pitch", pitch.toDouble())
+        fileConfig.save(configFile)
+        reload()
+    }
+
+    /** /sr setw：把 sender 的等待区位置写回 waiting-location 并重载。 */
+    fun updateWaitingLocation(world: String, x: Int, y: Int, z: Int, yaw: Float, pitch: Float) {
+        val fileConfig = YamlConfiguration.loadConfiguration(configFile)
+        fileConfig.set("waiting-location.world", world)
+        fileConfig.set("waiting-location.x", x)
+        fileConfig.set("waiting-location.y", y)
+        fileConfig.set("waiting-location.z", z)
+        fileConfig.set("waiting-location.yaw", yaw.toDouble())
+        fileConfig.set("waiting-location.pitch", pitch.toDouble())
+        fileConfig.save(configFile)
+        reload()
+    }
+
     private fun initConfig() {
         if (!configFile.parentFile.exists() && !configFile.parentFile.mkdirs()) {
             logger.warning("无法创建数据目录: ${configFile.parentFile.absolutePath}")
@@ -151,13 +177,13 @@ class Settings(private val logger: Logger, private val configFile: File) {
         changed = ensureInt("countdown.max-reached-seconds", DEFAULT_COUNTDOWN_MAX_REACHED, emptyList()) || changed
 
         if (config.getConfigurationSection("teams") == null) {
-            DEFAULT_TEAMS.forEachIndexed { index, team ->
+            DEFAULT_TEAMS.forEachIndexed { index, (val id, val name, val color) ->
                 changed = ensureString(
-                    "teams.${team.id}.name",
-                    team.name,
+                    "teams.$id.name",
+                    name,
                     if (index == 0) COMMENT_TEAMS else emptyList()
                 ) || changed
-                changed = ensureString("teams.${team.id}.color", team.color, emptyList()) || changed
+                changed = ensureString("teams.$id.color", color, emptyList()) || changed
             }
         }
 
@@ -184,10 +210,10 @@ class Settings(private val logger: Logger, private val configFile: File) {
         changed = ensureString("supply.particle", DEFAULT_SUPPLY_PARTICLE.name, emptyList()) || changed
         changed = ensureString("supply.waypoint-color", DEFAULT_WAYPOINT_COLOR_NAME, COMMENT_WAYPOINT) || changed
         if (config.getConfigurationSection("supply.items") == null) {
-            DEFAULT_SUPPLY_ITEMS.forEach { entry ->
+            DEFAULT_SUPPLY_ITEMS.forEach { (val material, val weight) ->
                 changed = ensureDouble(
-                    "supply.items.${entry.material.name}",
-                    entry.weight,
+                    "supply.items.${material.name}",
+                    weight,
                     COMMENT_SUPPLY_ITEMS
                 ) || changed
             }
@@ -477,7 +503,7 @@ class Settings(private val logger: Logger, private val configFile: File) {
             loadInt("database.mysql.pool-size", DEFAULT_MYSQL_POOL_SIZE, 2..64),
             config.getConfigurationSection("database.mysql.properties")
                 ?.getValues(false)
-                ?.mapValues { (_, value) -> value.toString() }
+                ?.mapValues { [_, value] -> value.toString() }
                 ?: emptyMap()
         )
 

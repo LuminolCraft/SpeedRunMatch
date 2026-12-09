@@ -6,8 +6,8 @@ import com.luminolcraft.speedRunMatch.config.Lang
 import com.luminolcraft.speedRunMatch.config.Settings
 import com.luminolcraft.speedRunMatch.data.StatsRepository
 import com.luminolcraft.speedRunMatch.rtp.RtpEngine
-import com.luminolcraft.speedRunMatch.supply.SupplyManager
 import com.luminolcraft.speedRunMatch.schedule.Scheduler
+import com.luminolcraft.speedRunMatch.supply.SupplyManager
 import com.luminolcraft.speedRunMatch.team.PartyManager
 import com.luminolcraft.speedRunMatch.team.TeamBalancer
 import com.luminolcraft.speedRunMatch.team.TeamManager
@@ -49,7 +49,7 @@ class MatchManager(
     var matchStartMs: Long = 0L
         private set
 
-    private val countdown = Countdown(
+    private var countdown = Countdown(
         settings.minPlayers,
         settings.maxPlayers,
         settings.countdown.minReachedSeconds,
@@ -64,6 +64,18 @@ class MatchManager(
 
     /** 待处理复活（去重）：轮询与 PlayerRespawnEvent 快速路径共用。 */
     private val pendingRespawns: MutableSet<UUID> = ConcurrentHashMap.newKeySet()
+
+    /** /sr reload：按新配置重建倒计时并重新评估队列。 */
+    fun reloadSettings() {
+        countdown = Countdown(
+            settings.minPlayers,
+            settings.maxPlayers,
+            settings.countdown.minReachedSeconds,
+            settings.countdown.maxReachedSeconds
+        )
+        stopTimer()
+        onQueueChanged()
+    }
 
     fun onWorldsPrepared(ready: Boolean) {
         phase = if (ready) MatchPhase.IDLE else MatchPhase.PREPARING
@@ -413,7 +425,7 @@ class MatchManager(
             ?: net.kyori.adventure.text.Component.text(teamId)
 
     fun randomSurvivor(exclude: UUID? = null): Player? = playerManager.all().asSequence()
-        .filter { it.state == PlayerState.GAMING && !it.failed && it.uuid != exclude }
+        .filter { (val uuid, val state, val failed) -> state == PlayerState.GAMING && !failed && uuid != exclude }
         .mapNotNull { Bukkit.getPlayer(it.uuid)?.takeIf(Player::isOnline) }
         .toList()
         .randomOrNull()

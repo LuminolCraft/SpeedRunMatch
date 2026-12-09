@@ -153,7 +153,7 @@ class StatsRepository(
 
     private fun migrate(connection: Connection) {
         val existing = existingColumns(connection)
-        for ((column, definition) in COLUMNS) {
+        for ([column, definition] in COLUMNS) {
             if (column in existing) continue
             logger.info("数据表 $table 缺少列 $column，正在补齐")
             connection.createStatement().use { statement ->
@@ -180,7 +180,7 @@ class StatsRepository(
     }
 
     private fun <T> submit(block: () -> T): CompletableFuture<T> {
-        val future = CompletableFuture.supplyAsync(Supplier { block() }, executor)
+        val future = CompletableFuture.supplyAsync({ block() }, executor)
         future.whenComplete { _, error ->
             if (error != null) {
                 logger.log(Level.WARNING, "数据库操作失败 ($table)", error)
