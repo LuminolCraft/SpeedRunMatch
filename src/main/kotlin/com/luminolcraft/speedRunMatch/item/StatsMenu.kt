@@ -93,24 +93,7 @@ class StatsMenu(
 
     private fun formatTime(ms: Long?): Component {
         if (ms == null || ms < 0) return lang.component("stats.no-time")
-        val totalSeconds = ms / 1000
-        val hours = totalSeconds / 3600
-        val minutes = (totalSeconds % 3600) / 60
-        val seconds = totalSeconds % 60
-        return if (hours > 0) {
-            lang.component(
-                "stats.time-format-hours",
-                Placeholder.unparsed("hours", hours.toString()),
-                Placeholder.unparsed("minutes", minutes.toString()),
-                Placeholder.unparsed("seconds", seconds.toString())
-            )
-        } else {
-            lang.component(
-                "stats.time-format-minutes",
-                Placeholder.unparsed("minutes", minutes.toString()),
-                Placeholder.unparsed("seconds", seconds.toString())
-            )
-        }
+        return lang.duration(ms)
     }
 
     private fun phasePlaceholder(): TagResolver {

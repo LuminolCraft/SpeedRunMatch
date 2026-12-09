@@ -1,5 +1,8 @@
 package com.luminolcraft.speedRunMatch.event
 
+import com.luminolcraft.speedRunMatch.config.Lang
+import com.luminolcraft.speedRunMatch.game.DeathOutcome
+import com.luminolcraft.speedRunMatch.game.MatchManager
 import com.luminolcraft.speedRunMatch.game.PlayerManager
 import com.luminolcraft.speedRunMatch.game.PlayerState
 import com.luminolcraft.speedRunMatch.item.LobbyItems
@@ -16,9 +19,11 @@ import org.bukkit.event.player.*
 
 class PlayerListener(
     private val playerManager: PlayerManager,
+    private val matchManager: MatchManager,
     private val partyManager: PartyManager,
     private val lobbyItems: LobbyItems,
     private val statsMenu: StatsMenu,
+    private val lang: Lang,
     private val scheduler: Scheduler
 ) : Listener {
 
@@ -68,11 +73,33 @@ class PlayerListener(
     @EventHandler
     fun onDeath(event: PlayerDeathEvent) {
         event.drops.removeIf { lobbyItems.isPluginItem(it) }
+        when (matchManager.handleDeath(event.entity)) {
+            // 安全时间内：不掉落、不标记失败、安全时间已在判定时重置
+            DeathOutcome.SAFE_KEEP -> {
+                event.keepInventory = true
+                event.keepLevel = true
+                lang.send(event.entity, "game.safe-time-death")
+            }
+
+            // 安全期外死亡：原版掉落，重生后转旁观
+            DeathOutcome.ELIMINATE -> {
+                event.keepInventory = false
+                event.keepLevel = false
+                lang.send(event.entity, "game.eliminated")
+            }
+
+            // 未进末地死亡：原版掉落，重生点为个人传送点，保持 GAMING
+            DeathOutcome.MATCH_CONTINUE -> {
+                event.keepInventory = false
+                event.keepLevel = false
+            }
+
+            DeathOutcome.VANILLA -> Unit
+        }
     }
 
     @EventHandler
     fun onRespawn(event: PlayerRespawnEvent) {
-        val player = event.player
-        scheduler.entity(player) { playerManager.refreshItems(player) }
+        matchManager.onRespawn(event.player)
     }
 }

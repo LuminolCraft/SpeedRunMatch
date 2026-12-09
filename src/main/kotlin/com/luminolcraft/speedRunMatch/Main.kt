@@ -1,11 +1,15 @@
 package com.luminolcraft.speedRunMatch
 
+import com.luminolcraft.speedRunMatch.chat.ChatManager
 import com.luminolcraft.speedRunMatch.config.Lang
 import com.luminolcraft.speedRunMatch.config.Settings
 import com.luminolcraft.speedRunMatch.data.Database
 import com.luminolcraft.speedRunMatch.data.StatsRepository
+import com.luminolcraft.speedRunMatch.event.ChatListener
+import com.luminolcraft.speedRunMatch.event.EntityListener
 import com.luminolcraft.speedRunMatch.event.InventoryListener
 import com.luminolcraft.speedRunMatch.event.PlayerListener
+import com.luminolcraft.speedRunMatch.event.WorldListener
 import com.luminolcraft.speedRunMatch.game.MatchManager
 import com.luminolcraft.speedRunMatch.game.PlayerManager
 import com.luminolcraft.speedRunMatch.item.LobbyItems
@@ -86,12 +90,20 @@ class Main : JavaPlugin() {
             teamManager,
             partyManager,
             rtpEngine,
-            worldManager
+            worldManager,
+            statsRepository
         )
+        val chatManager = ChatManager(settings, lang)
 
         partyManager.startInviteCleanup()
-        server.pluginManager.registerEvents(PlayerListener(playerManager, partyManager, lobbyItems, statsMenu, scheduler), this)
+        server.pluginManager.registerEvents(
+            PlayerListener(playerManager, matchManager, partyManager, lobbyItems, statsMenu, lang, scheduler),
+            this
+        )
         server.pluginManager.registerEvents(InventoryListener(playerManager, lobbyItems, settings), this)
+        server.pluginManager.registerEvents(WorldListener(playerManager, worldManager, settings, lang), this)
+        server.pluginManager.registerEvents(EntityListener(matchManager), this)
+        server.pluginManager.registerEvents(ChatListener(chatManager, playerManager), this)
 
         worldManager.prepare { ready -> matchManager.onWorldsPrepared(ready) }
 

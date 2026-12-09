@@ -3,6 +3,7 @@ package com.luminolcraft.speedRunMatch.config
 import net.kyori.adventure.audience.Audience
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.minimessage.MiniMessage
+import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder
 import net.kyori.adventure.text.minimessage.tag.resolver.TagResolver
 import org.bukkit.configuration.file.YamlConfiguration
 import java.io.File
@@ -79,6 +80,32 @@ class Lang(private val logger: Logger, private val configFile: File) {
         rawLines(key).map { miniMessage.deserialize(it, *placeholders) }
 
     fun prefix(): Component = component("prefix")
+
+    /** 速通时间：`X分Y秒`；超过 1 小时 `X小时Y分Z秒`。 */
+    fun duration(ms: Long): Component {
+        val totalSeconds = ms / 1000
+        val hours = totalSeconds / 3600
+        val minutes = (totalSeconds % 3600) / 60
+        val seconds = totalSeconds % 60
+        return if (hours > 0) {
+            component(
+                "stats.time-format-hours",
+                TagResolver.resolver(
+                    Placeholder.unparsed("hours", hours.toString()),
+                    Placeholder.unparsed("minutes", minutes.toString()),
+                    Placeholder.unparsed("seconds", seconds.toString())
+                )
+            )
+        } else {
+            component(
+                "stats.time-format-minutes",
+                TagResolver.resolver(
+                    Placeholder.unparsed("minutes", minutes.toString()),
+                    Placeholder.unparsed("seconds", seconds.toString())
+                )
+            )
+        }
+    }
 
     fun send(audience: Audience, key: String, vararg placeholders: TagResolver) {
         audience.sendMessage(prefix().append(Component.text(" ")).append(component(key, *placeholders)))

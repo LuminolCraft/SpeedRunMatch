@@ -1,8 +1,10 @@
 package com.luminolcraft.speedRunMatch.game
 
 import com.luminolcraft.speedRunMatch.Main
+import com.luminolcraft.speedRunMatch.config.DisconnectBehavior
 import com.luminolcraft.speedRunMatch.config.Lang
 import com.luminolcraft.speedRunMatch.config.Settings
+import com.luminolcraft.speedRunMatch.data.StatsRepository
 import com.luminolcraft.speedRunMatch.rtp.RtpEngine
 import com.luminolcraft.speedRunMatch.schedule.Scheduler
 import com.luminolcraft.speedRunMatch.team.PartyManager
@@ -11,8 +13,17 @@ import com.luminolcraft.speedRunMatch.team.TeamManager
 import com.luminolcraft.speedRunMatch.world.WorldManager
 import io.papermc.paper.threadedregions.scheduler.ScheduledTask
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder
+import net.kyori.adventure.text.minimessage.tag.resolver.TagResolver
 import org.bukkit.Bukkit
+import org.bukkit.GameMode
+import org.bukkit.World
 import org.bukkit.entity.Player
+import java.util.*
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicBoolean
+
+/** 玩家死亡的处理结论，由 PlayerListener 转成事件标志。 */
+enum class DeathOutcome { SAFE_KEEP, MATCH_CONTINUE, ELIMINATE, VANILLA }
 
 class MatchManager(
     private val plugin: Main,
@@ -23,7 +34,8 @@ class MatchManager(
     private val teamManager: TeamManager,
     private val partyManager: PartyManager,
     private val rtpEngine: RtpEngine,
-    private val worldManager: WorldManager
+    private val worldManager: WorldManager,
+    private val statsRepository: StatsRepository
 ) {
 
     @Volatile
@@ -42,6 +54,10 @@ class MatchManager(
     )
     private var countdownTask: ScheduledTask? = null
     private var worldWaitNotified = false
+
+    /** 本局参赛者快照；结算以它为准，断线/离场玩家不移除。 */
+    private val participants = CopyOnWriteArrayList<MatchParticipant>()
+    private val ending = AtomicBoolean(false)
 
     fun onWorldsPrepared(ready: Boolean) {
         phase = if (ready) MatchPhase.IDLE else MatchPhase.PREPARING
@@ -128,8 +144,11 @@ class MatchManager(
                 rtpEngine.teleport(players, locations) { succeeded ->
                     val successIds = succeeded.map { it.uniqueId }.toSet()
                     players.filter { it.uniqueId !in successIds }.forEach { player ->
-                        playerManager.removeFromMatch(player)
-                        lang.send(player, "rtp.teleport-failed")
+                        // 开局期间主动退出的玩家（已非 WAITING）不算传送失败
+                        if (playerManager.of(player).state == PlayerState.WAITING) {
+                            playerManager.removeFromMatch(player)
+                            lang.send(player, "rtp.teleport-failed")
+                        }
                     }
 
                     if (succeeded.isEmpty()) {
@@ -145,6 +164,7 @@ class MatchManager(
                             endSafeUntil = 0L
                         }
                     }
+                    registerParticipants(succeeded)
                     matchStartMs = System.currentTimeMillis()
                     phase = MatchPhase.GAMING
                     succeeded.forEach { lang.send(it, "game.start") }
@@ -174,4 +194,197 @@ class MatchManager(
         }
     }
 
+    private fun registerParticipants(players: List<Player>) {
+        participants.clear()
+        players.forEach {
+            participants.add(MatchParticipant(it.uniqueId, it.name, playerManager.of(it).teamId))
+        }
+    }
+
+    /** 死亡判定：安全期内保装备并重置计时；安全期外出局转旁观；未进末地原版重生。 */
+    fun handleDeath(player: Player): DeathOutcome {
+        val matchPlayer = playerManager.of(player)
+        if (phase != MatchPhase.GAMING || matchPlayer.state != PlayerState.GAMING) return DeathOutcome.VANILLA
+
+        val now = System.currentTimeMillis()
+        val endKey = worldManager.endWorld?.key() ?: return DeathOutcome.MATCH_CONTINUE
+        val inEnd = player.world.key().asString() == endKey.asString()
+
+        if (inEnd) {
+            if (now < matchPlayer.endSafeUntil) {
+                matchPlayer.endSafeUntil = now + settings.endSafeSeconds * 1000L
+                return DeathOutcome.SAFE_KEEP
+            }
+            matchPlayer.failed = true
+            participants.find { it.uuid == player.uniqueId }?.failed = true
+            checkAllFailed()
+            return DeathOutcome.ELIMINATE
+        }
+        return DeathOutcome.MATCH_CONTINUE
+    }
+
+    /** 重生后处理：安全期外死亡转旁观；开局结束后的残留重生回大厅。 */
+    fun onRespawn(player: Player) {
+        scheduler.entityLater(player, 1L) {
+            val matchPlayer = playerManager.of(player)
+            if (matchPlayer.failed && matchPlayer.state == PlayerState.GAMING) {
+                matchPlayer.state = PlayerState.WATCHING
+                player.gameMode = GameMode.SPECTATOR
+                val target = randomSurvivor(player.uniqueId)
+                if (target != null) {
+                    player.teleportAsync(target.location)
+                } else {
+                    worldManager.endWorld?.spawnLocation?.let { player.teleportAsync(it) }
+                }
+                lang.send(player, "game.watching")
+                playerManager.refreshItems(player)
+            } else if (matchPlayer.state == PlayerState.IDLE && playerManager.inMatchWorld(player.world)) {
+                playerManager.clearRespawn(player)
+                playerManager.teleportToLobby(player)
+                playerManager.refreshItems(player)
+            } else {
+                playerManager.refreshItems(player)
+            }
+        }
+    }
+
+    /** 断线玩家按 gaming-disconnect 恢复：rejoin 回断线位置（仅恢复剩余安全时间），spectate 转观战。 */
+    fun onRejoin(player: Player) {
+        val matchPlayer = playerManager.of(player)
+        when (settings.disconnectBehavior) {
+            DisconnectBehavior.REJOIN -> {
+                val target = matchPlayer.lastLocation
+                    ?.takeIf { playerManager.inMatchWorld(it.world ?: return@takeIf false) }
+                    ?: worldManager.overworld?.spawnLocation
+                if (target == null) {
+                    lang.send(player, "game.reconnect-location-unavailable")
+                    return
+                }
+                // 恢复标记：跨世界传送不触发“进入末地给满安全时间”
+                matchPlayer.restoring = true
+                scheduler.entity(player) {
+                    player.teleportAsync(target).whenComplete { _, _ ->
+                        scheduler.entity(player) {
+                            playerManager.of(player).restoring = false
+                            lang.send(player, "game.reconnect-restored")
+                        }
+                    }
+                }
+            }
+
+            DisconnectBehavior.SPECTATE -> {
+                matchPlayer.state = PlayerState.WATCHING
+                scheduler.entity(player) {
+                    player.gameMode = GameMode.SPECTATOR
+                    val target = randomSurvivor(player.uniqueId)
+                    if (target != null) {
+                        player.teleportAsync(target.location)
+                    } else {
+                        worldManager.endWorld?.spawnLocation?.let { player.teleportAsync(it) }
+                    }
+                    lang.send(player, "game.watching")
+                }
+                playerManager.refreshItems(player)
+            }
+        }
+    }
+
+    /** /sr leave 在 GAMING 时：标记失败并按失败结算（先标记后检查，避免 endMatch 重复处理本人）。 */
+    fun markGamingLeave(uuid: UUID) {
+        participants.find { it.uuid == uuid }?.apply {
+            failed = true
+            left = true
+        }
+    }
+
+    /**
+     * 全员失败：没有参赛者仍在比赛中（未失败且在线 GAMING）。
+     * 只剩断线或已转观战的参赛者时同样结束本局，全员记负。
+     */
+    fun checkAllFailed() {
+        if (phase != MatchPhase.GAMING || participants.isEmpty()) return
+        val states = Bukkit.getOnlinePlayers().associate { it.uniqueId to playerManager.of(it).state }
+        if (!MatchSettlement.shouldEndAllFailed(participants, states)) return
+        broadcastToMatch("game.all-failed")
+        endMatch(null, System.currentTimeMillis() - matchStartMs)
+    }
+
+    /** 末影龙死亡：击杀者所在队伍获胜；击杀者不是参赛者时无人获胜。 */
+    fun onDragonDeath(world: World, killer: org.bukkit.entity.Entity?) {
+        val endKey = worldManager.endWorld?.key() ?: return
+        if (world.key().asString() != endKey.asString() || phase != MatchPhase.GAMING) return
+
+        val participant = (killer as? Player)?.let { p -> participants.find { it.uuid == p.uniqueId } }
+        val winnerTeamId = participant?.teamId
+        if (winnerTeamId == null) {
+            plugin.logger.warning("末影龙死亡但击杀者不是参赛玩家，本局无人获胜")
+        } else {
+            broadcastToMatch("game.dragon-win", Placeholder.component("team", teamNameComponent(winnerTeamId)))
+        }
+        endMatch(winnerTeamId, System.currentTimeMillis() - matchStartMs)
+    }
+
+    /** 比赛结束：入库结算、全员回大厅、异步重生成三世界。 */
+    private fun endMatch(winnerTeamId: String?, elapsedMs: Long) {
+        if (!ending.compareAndSet(false, true)) return
+        phase = MatchPhase.ENDING
+        countdown.stop()
+        stopTimer()
+
+        broadcastToMatch("game.finished")
+        if (winnerTeamId != null) {
+            broadcastToMatch("game.elapsed", Placeholder.component("time", lang.duration(elapsedMs)))
+        }
+
+        for ((val uuid, val name, val win) in MatchSettlement.assign(participants, winnerTeamId)) {
+            if (win) {
+                playerManager.of(uuid).lastTimeMs = elapsedMs
+                statsRepository.recordWin(uuid, name, elapsedMs)
+            } else {
+                statsRepository.recordLoss(uuid, name)
+            }
+        }
+
+        val targets = Bukkit.getOnlinePlayers().filter {
+            val state = playerManager.of(it).state
+            state == PlayerState.GAMING || state == PlayerState.WATCHING
+        }
+        targets.forEach { player ->
+            playerManager.of(player).reset()
+            playerManager.clearRespawn(player)
+            playerManager.teleportToLobby(player)
+            playerManager.refreshItems(player)
+            scheduler.entity(player) {
+                if (player.gameMode == GameMode.SPECTATOR) player.gameMode = GameMode.SURVIVAL
+            }
+        }
+        // 离线参赛者同样重置，重连时走大厅
+        participants.forEach { playerManager.of(it.uuid).reset() }
+        participants.clear()
+        partyManager.clearAll()
+
+        // TODO(步骤10) 此处清理未领取的补给，再重生成世界
+        worldManager.prepare { ready -> onWorldsPrepared(ready) }
+    }
+
+    /** 比赛结束/全员失败类通知只发给 GAMING 与 WATCHING，不打扰大厅玩家。 */
+    private fun broadcastToMatch(key: String, vararg placeholders: TagResolver) {
+        Bukkit.getOnlinePlayers()
+            .filter {
+                val state = playerManager.of(it).state
+                state == PlayerState.GAMING || state == PlayerState.WATCHING
+            }
+            .forEach { lang.send(it, key, *placeholders) }
+    }
+
+    private fun teamNameComponent(teamId: String): net.kyori.adventure.text.Component =
+        settings.teams.firstOrNull { it.id == teamId }
+            ?.let { net.kyori.adventure.text.minimessage.MiniMessage.miniMessage().deserialize(it.name) }
+            ?: net.kyori.adventure.text.Component.text(teamId)
+
+    fun randomSurvivor(exclude: UUID? = null): Player? = playerManager.all().asSequence()
+        .filter { it.state == PlayerState.GAMING && !it.failed && it.uuid != exclude }
+        .mapNotNull { Bukkit.getPlayer(it.uuid)?.takeIf(Player::isOnline) }
+        .toList()
+        .randomOrNull()
 }
