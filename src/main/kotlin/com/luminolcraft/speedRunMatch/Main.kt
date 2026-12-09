@@ -16,6 +16,7 @@ import com.luminolcraft.speedRunMatch.item.LobbyItems
 import com.luminolcraft.speedRunMatch.item.StatsMenu
 import com.luminolcraft.speedRunMatch.rtp.RtpEngine
 import com.luminolcraft.speedRunMatch.schedule.Scheduler
+import com.luminolcraft.speedRunMatch.supply.SupplyManager
 import com.luminolcraft.speedRunMatch.team.PartyManager
 import com.luminolcraft.speedRunMatch.team.TeamManager
 import com.luminolcraft.speedRunMatch.world.WorldManager
@@ -52,6 +53,8 @@ class Main : JavaPlugin() {
         private set
     lateinit var rtpEngine: RtpEngine
         private set
+    lateinit var supplyManager: SupplyManager
+        private set
     lateinit var playerManager: PlayerManager
         private set
     lateinit var matchManager: MatchManager
@@ -81,6 +84,7 @@ class Main : JavaPlugin() {
         statsMenu = StatsMenu(lang, scheduler, statsRepository, settings) { matchManager.phase }
         rtpEngine = RtpEngine(this, settings, lang, scheduler)
         playerManager = PlayerManager(this, settings, lang, scheduler, partyManager, lobbyItems)
+        supplyManager = SupplyManager(this, settings, lang, scheduler, playerManager, worldManager)
         matchManager = MatchManager(
             this,
             settings,
@@ -91,7 +95,8 @@ class Main : JavaPlugin() {
             partyManager,
             rtpEngine,
             worldManager,
-            statsRepository
+            statsRepository,
+            supplyManager
         )
         val chatManager = ChatManager(settings, lang)
 

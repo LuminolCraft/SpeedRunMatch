@@ -6,6 +6,7 @@ import com.luminolcraft.speedRunMatch.config.Lang
 import com.luminolcraft.speedRunMatch.config.Settings
 import com.luminolcraft.speedRunMatch.data.StatsRepository
 import com.luminolcraft.speedRunMatch.rtp.RtpEngine
+import com.luminolcraft.speedRunMatch.supply.SupplyManager
 import com.luminolcraft.speedRunMatch.schedule.Scheduler
 import com.luminolcraft.speedRunMatch.team.PartyManager
 import com.luminolcraft.speedRunMatch.team.TeamBalancer
@@ -36,7 +37,8 @@ class MatchManager(
     private val partyManager: PartyManager,
     private val rtpEngine: RtpEngine,
     private val worldManager: WorldManager,
-    private val statsRepository: StatsRepository
+    private val statsRepository: StatsRepository,
+    private val supplyManager: SupplyManager
 ) {
 
     @Volatile
@@ -171,6 +173,7 @@ class MatchManager(
                     registerParticipants(succeeded)
                     matchStartMs = System.currentTimeMillis()
                     phase = MatchPhase.GAMING
+                    supplyManager.start()
                     succeeded.forEach { lang.send(it, "game.start") }
                 }
             }
@@ -390,7 +393,7 @@ class MatchManager(
         participants.clear()
         partyManager.clearAll()
 
-        // TODO(步骤10) 此处清理未领取的补给，再重生成世界
+        supplyManager.stop()
         worldManager.prepare { ready -> onWorldsPrepared(ready) }
     }
 
