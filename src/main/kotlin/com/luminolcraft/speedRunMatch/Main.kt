@@ -4,7 +4,17 @@ import com.luminolcraft.speedRunMatch.config.Lang
 import com.luminolcraft.speedRunMatch.config.Settings
 import com.luminolcraft.speedRunMatch.data.Database
 import com.luminolcraft.speedRunMatch.data.StatsRepository
+import com.luminolcraft.speedRunMatch.event.InventoryListener
+import com.luminolcraft.speedRunMatch.event.PlayerListener
+import com.luminolcraft.speedRunMatch.game.MatchManager
+import com.luminolcraft.speedRunMatch.game.PlayerManager
+import com.luminolcraft.speedRunMatch.item.LobbyItems
+import com.luminolcraft.speedRunMatch.item.StatsMenu
+import com.luminolcraft.speedRunMatch.rtp.RtpEngine
 import com.luminolcraft.speedRunMatch.schedule.Scheduler
+import com.luminolcraft.speedRunMatch.team.PartyManager
+import com.luminolcraft.speedRunMatch.team.TeamManager
+import com.luminolcraft.speedRunMatch.world.WorldManager
 import org.bukkit.plugin.java.JavaPlugin
 import java.io.File
 import java.util.concurrent.Executor
@@ -26,6 +36,22 @@ class Main : JavaPlugin() {
         private set
     lateinit var statsRepository: StatsRepository
         private set
+    lateinit var worldManager: WorldManager
+        private set
+    lateinit var teamManager: TeamManager
+        private set
+    lateinit var partyManager: PartyManager
+        private set
+    lateinit var lobbyItems: LobbyItems
+        private set
+    lateinit var statsMenu: StatsMenu
+        private set
+    lateinit var rtpEngine: RtpEngine
+        private set
+    lateinit var playerManager: PlayerManager
+        private set
+    lateinit var matchManager: MatchManager
+        private set
 
     override fun onEnable() {
         instance = this
@@ -43,6 +69,31 @@ class Main : JavaPlugin() {
 
         statsRepository = StatsRepository(logger, database, Executor { task -> scheduler.async { task.run() } })
         statsRepository.init()
+
+        worldManager = WorldManager(this, settings, lang, scheduler)
+        teamManager = TeamManager(settings)
+        partyManager = PartyManager(this, lang, scheduler, teamManager)
+        lobbyItems = LobbyItems(this, settings, lang)
+        statsMenu = StatsMenu(lang, scheduler, statsRepository, settings) { matchManager.phase }
+        rtpEngine = RtpEngine(this, settings, lang, scheduler)
+        playerManager = PlayerManager(this, settings, lang, scheduler, partyManager, lobbyItems)
+        matchManager = MatchManager(
+            this,
+            settings,
+            lang,
+            scheduler,
+            playerManager,
+            teamManager,
+            partyManager,
+            rtpEngine,
+            worldManager
+        )
+
+        partyManager.startInviteCleanup()
+        server.pluginManager.registerEvents(PlayerListener(playerManager, partyManager, lobbyItems, statsMenu, scheduler), this)
+        server.pluginManager.registerEvents(InventoryListener(playerManager, lobbyItems, settings), this)
+
+        worldManager.prepare { ready -> matchManager.onWorldsPrepared(ready) }
 
         logger.info("SpeedRunMatch 已启用（${settings.teams.size} 支队伍，数据库 ${settings.database.type}）")
     }

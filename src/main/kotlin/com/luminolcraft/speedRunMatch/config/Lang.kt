@@ -119,12 +119,18 @@ class Lang(private val logger: Logger, private val configFile: File) {
                 "<gray>点击加入等待队列",
                 "<gray>当前状态：<white><phase></white>"
             ),
+            "menu.phase.preparing" to "准备中",
+            "menu.phase.idle" to "大厅",
+            "menu.phase.waiting" to "等待中",
+            "menu.phase.starting" to "即将开始",
+            "menu.phase.gaming" to "比赛中",
+            "menu.phase.ending" to "结算中",
             "menu.stats-lore" to listOf(
                 "<gray>胜场：<green><wins></green>",
                 "<gray>负场：<red><losses></red>",
                 "<gray>最佳速通：<aqua><best></aqua>",
                 "<gray>最近速通：<aqua><last></aqua>",
-                "<gray>超越：<gold><percent>%</gold> 的玩家"
+                "<gray>超越：<gold><percent></gold> 的玩家"
             ),
 
             "stats.no-time" to "暂无",
@@ -138,6 +144,7 @@ class Lang(private val logger: Logger, private val configFile: File) {
             "lobby.already-waiting" to "<red>你已经在等待队列中。</red>",
             "lobby.already-gaming" to "<red>比赛已经开始了。</red>",
             "lobby.world-preparing" to "<gray>比赛世界正在准备，请稍候。</gray>",
+            "lobby.teams-unavailable" to "<red>队伍配置不足，暂时无法加入比赛。</red>",
 
             "countdown.waiting-for-players" to "<gray>等待玩家加入：<white><current></white>/<white><required></white>",
             "countdown.starting" to "<gradient:#00E5FF:#00FFAA>比赛即将开始</gradient>",
