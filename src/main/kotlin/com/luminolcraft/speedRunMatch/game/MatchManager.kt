@@ -62,8 +62,14 @@ class MatchManager(
     private val participants = CopyOnWriteArrayList<MatchParticipant>()
     private val ending = AtomicBoolean(false)
 
-    /** 待处理复活（去重）：轮询与 PlayerRespawnEvent 快速路径共用。 */
-    private val pendingRespawns: MutableSet<UUID> = ConcurrentHashMap.newKeySet()
+    /** 待处理复活：轮询任务与 PlayerRespawnEvent 快速路径共用，保存任务便于禁用时取消。 */
+    private val pendingRespawns = ConcurrentHashMap<UUID, ScheduledTask>()
+    private val finishing = AtomicBoolean(false)
+    private var startupWatchdog: ScheduledTask? = null
+
+    /** RTP 总超时 + 120 秒，覆盖计算与传送两侧卡死。 */
+    private val startupWatchdogTicks: Long
+        get() = settings.rtp.timeoutMillis / 50 + 2400L
 
     /** /sr reload：按新配置重建倒计时并重新评估队列。 */
     fun reloadSettings() {
@@ -151,45 +157,81 @@ class MatchManager(
         countdown.stop()
         stopTimer()
         worldWaitNotified = false
+        finishing.set(false)
 
         val uuids = players.map { it.uniqueId }
         applyTeams(players, teamManager.assign(uuids, partyManager.snapshots()))
 
         partyManager.clearAll()
 
+        val succeeded = CopyOnWriteArrayList<Player>()
+        startupWatchdog = scheduler.globalLater(startupWatchdogTicks) {
+            if (phase != MatchPhase.STARTING) return@globalLater
+            plugin.logger.severe("开局超时（RTP/传送未完成），按已成功传送的玩家收尾")
+            finishTeleport(players, succeeded.toList())
+        }
+
         rtpEngine.compute(world, players) { locations ->
             scheduler.global {
-                rtpEngine.teleport(players, locations) { succeeded ->
-                    val successIds = succeeded.map { it.uniqueId }.toSet()
-                    players.filter { it.uniqueId !in successIds }.forEach { player ->
-                        // 开局期间主动退出的玩家（已非 WAITING）不算传送失败
-                        if (playerManager.of(player).state == PlayerState.WAITING) {
-                            playerManager.removeFromMatch(player)
-                            lang.send(player, "rtp.teleport-failed")
+                // 看门狗可能已先行中止
+                if (phase != MatchPhase.STARTING) return@global
+                rtpEngine.teleport(
+                    players,
+                    locations,
+                    { player ->
+                        if (phase == MatchPhase.STARTING) {
+                            succeeded.add(player)
+                        } else if (playerManager.of(player).state == PlayerState.IDLE) {
+                            // 看门狗已收尾：迟到的成功传送送回大厅，避免被留在赛场
+                            playerManager.teleportToLobby(player)
                         }
-                    }
-
-                    if (succeeded.isEmpty()) {
-                        phase = MatchPhase.IDLE
-                        return@teleport
-                    }
-
-                    succeeded.forEach { player ->
-                        playerManager.of(player).apply {
-                            state = PlayerState.GAMING
-                            failed = false
-                            enteredEnd = false
-                            endSafeUntil = 0L
-                        }
-                    }
-                    registerParticipants(succeeded)
-                    matchStartMs = System.currentTimeMillis()
-                    phase = MatchPhase.GAMING
-                    supplyManager.start()
-                    succeeded.forEach { lang.send(it, "game.start") }
-                }
+                    },
+                    { teleported -> finishTeleport(players, teleported) }
+                )
             }
         }
+    }
+
+    /** 开局收尾：幂等；迟到/重复回调一律忽略。 */
+    private fun finishTeleport(players: List<Player>, succeeded: List<Player>) {
+        if (phase != MatchPhase.STARTING || !finishing.compareAndSet(false, true)) return
+        startupWatchdog?.cancel()
+        startupWatchdog = null
+
+        val successIds = succeeded.map { it.uniqueId }.toSet()
+        players.filter { it.uniqueId !in successIds }.forEach { player ->
+            // 开局期间主动退出的玩家（已非 WAITING）不算传送失败
+            if (playerManager.of(player).state == PlayerState.WAITING) {
+                playerManager.removeFromMatch(player)
+                lang.send(player, "rtp.teleport-failed")
+            }
+        }
+
+        val active = succeeded.filter { playerManager.of(it).state == PlayerState.WAITING }
+        if (active.size < settings.minPlayers) {
+            active.forEach { player ->
+                playerManager.removeFromMatch(player)
+                lang.send(player, "game.start-aborted")
+            }
+            phase = MatchPhase.IDLE
+            partyManager.clearAll()
+            onQueueChanged()
+            return
+        }
+
+        active.forEach { player ->
+            playerManager.of(player).apply {
+                state = PlayerState.GAMING
+                failed = false
+                enteredEnd = false
+                endSafeUntil = 0L
+            }
+        }
+        registerParticipants(active)
+        matchStartMs = System.currentTimeMillis()
+        phase = MatchPhase.GAMING
+        supplyManager.start()
+        active.forEach { lang.send(it, "game.start") }
     }
 
     private fun applyTeams(players: List<Player>, result: TeamBalancer.Result) {
@@ -248,23 +290,25 @@ class MatchManager(
 
     /** 快速路径：部分服务端仍会触发 PlayerRespawnEvent；与轮询共用 pending 集合去重。 */
     fun onRespawn(player: Player) {
-        if (!pendingRespawns.remove(player.uniqueId)) return
+        val task = pendingRespawns.remove(player.uniqueId) ?: return
+        task.cancel()
         scheduler.entityLater(player, 1L) { afterRespawn(player) }
     }
 
     fun cancelRespawnWatch(uuid: UUID) {
-        pendingRespawns.remove(uuid)
+        pendingRespawns.remove(uuid)?.cancel()
     }
 
-    /** 每名死者一个实体固定频率任务；复活后自取消，玩家断线时实体退休任务自动失效。 */
+    /** 每名死者一个实体固定频率任务；复活后自取消，任务引用保存以便禁用时取消。 */
     private fun watchRespawn(player: Player) {
-        if (!pendingRespawns.add(player.uniqueId)) return
-        scheduler.entityTimer(player, 1L, 10L) { task ->
+        if (pendingRespawns.containsKey(player.uniqueId)) return
+        val task = scheduler.entityTimer(player, 1L, 10L) { scheduled ->
             if (!player.isDead) {
-                task.cancel()
-                if (pendingRespawns.remove(player.uniqueId)) afterRespawn(player)
+                scheduled.cancel()
+                if (pendingRespawns.remove(player.uniqueId) != null) afterRespawn(player)
             }
-        }
+        } ?: return
+        pendingRespawns[player.uniqueId] = task
     }
 
     /** 复活后处理（实体线程）：安全期外死亡转旁观；开局结束后的残留重生回大厅。 */
@@ -423,6 +467,17 @@ class MatchManager(
         settings.teams.firstOrNull { it.id == teamId }
             ?.let { net.kyori.adventure.text.minimessage.MiniMessage.miniMessage().deserialize(it.name) }
             ?: net.kyori.adventure.text.Component.text(teamId)
+
+    /** 插件禁用：停掉所有本插件拥有的定时任务（Folia 只自动取消 global/async）。 */
+    fun shutdown() {
+        stopTimer()
+        countdown.stop()
+        startupWatchdog?.cancel()
+        startupWatchdog = null
+        pendingRespawns.values.forEach { it.cancel() }
+        pendingRespawns.clear()
+        supplyManager.stop()
+    }
 
     fun randomSurvivor(exclude: UUID? = null): Player? = playerManager.all().asSequence()
         .filter { (val uuid, val state, val failed) -> state == PlayerState.GAMING && !failed && uuid != exclude }

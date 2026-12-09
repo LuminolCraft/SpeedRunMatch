@@ -13,6 +13,7 @@ import java.util.concurrent.TimeUnit
 class Scheduler(private val plugin: Plugin) {
 
     fun global(task: () -> Unit) {
+        if (!plugin.isEnabled) return
         Bukkit.getGlobalRegionScheduler().execute(plugin) { task() }
     }
 
@@ -23,6 +24,7 @@ class Scheduler(private val plugin: Plugin) {
         Bukkit.getGlobalRegionScheduler().runAtFixedRate(plugin, { task() }, delayTicks, periodTicks)
 
     fun region(location: Location, task: () -> Unit) {
+        if (!plugin.isEnabled) return
         Bukkit.getRegionScheduler().execute(plugin, location) { task() }
     }
 
@@ -33,10 +35,17 @@ class Scheduler(private val plugin: Plugin) {
         Bukkit.getRegionScheduler().runAtFixedRate(plugin, location, { task() }, delayTicks, periodTicks)
 
     fun entity(entity: Entity, task: () -> Unit) {
-        entity.scheduler.execute(plugin, task, null, 1L)
+        entity(entity, null, task)
+    }
+
+    /** retired 回调在实体退休（玩家退出/实体移除）导致任务被丢弃时执行。 */
+    fun entity(entity: Entity, onRetired: (() -> Unit)?, task: () -> Unit) {
+        if (!plugin.isEnabled) return
+        entity.scheduler.execute(plugin, task, onRetired, 1L)
     }
 
     fun entityLater(entity: Entity, delayTicks: Long, task: () -> Unit) {
+        if (!plugin.isEnabled) return
         entity.scheduler.runDelayed(plugin, { task() }, null, delayTicks)
     }
 
@@ -46,9 +55,13 @@ class Scheduler(private val plugin: Plugin) {
         delayTicks: Long,
         periodTicks: Long,
         task: (ScheduledTask) -> Unit
-    ): ScheduledTask? = entity.scheduler.runAtFixedRate(plugin, { task(it) }, null, delayTicks, periodTicks)
+    ): ScheduledTask? {
+        if (!plugin.isEnabled) return null
+        return entity.scheduler.runAtFixedRate(plugin, { task(it) }, null, delayTicks, periodTicks)
+    }
 
     fun async(task: () -> Unit) {
+        if (!plugin.isEnabled) return
         Bukkit.getAsyncScheduler().runNow(plugin) { task() }
     }
 

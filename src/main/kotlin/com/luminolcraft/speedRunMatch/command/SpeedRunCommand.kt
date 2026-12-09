@@ -1,6 +1,7 @@
 package com.luminolcraft.speedRunMatch.command
 
 import com.luminolcraft.speedRunMatch.Main
+import com.luminolcraft.speedRunMatch.game.MatchPhase
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder
 import org.bukkit.Bukkit
 import org.bukkit.command.Command
@@ -61,6 +62,9 @@ class SpeedRunCommand(private val plugin: Main) : TabExecutor {
                 lang.send(sender, "general.reload-success")
                 if (settings.database != previousDatabase) {
                     lang.send(sender, "general.database-restart")
+                }
+                if (plugin.matchManager.phase == MatchPhase.PREPARING) {
+                    plugin.worldManager.retryNow { plugin.matchManager.onWorldsPrepared(it) }
                 }
             }.onFailure {
                 plugin.logger.log(Level.SEVERE, "重载配置失败", it)

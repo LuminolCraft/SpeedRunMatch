@@ -200,6 +200,7 @@ class Lang(private val logger: Logger, private val configFile: File) {
             "rtp.failed" to "<red>传送位置计算失败，已使用比赛世界出生点。</red>",
             "rtp.teleport-failed" to "<red>传送失败，你已移出本局比赛。</red>",
 
+            "game.start-aborted" to "<red>开局失败，本局已取消，请重新加入游戏。</red>",
             "game.start" to "<gradient:#00E5FF:#00FFAA>比赛开始！</gradient>",
             "game.safe-time" to "<green>你已获得 <white><seconds></white> 秒末地安全时间。</green>",
             "game.safe-time-death" to "<green>安全时间内死亡，物品与经验已保留，安全时间已重置。</green>",

@@ -65,6 +65,7 @@ class SupplyManager(
     }
 
     private fun spawnSupply() {
+        if (!plugin.isEnabled) return
         if (active != null) {
             plugin.logger.info("已有未领取的补给，本次跳过")
             broadcastToMatch("supply.skipped")
@@ -101,7 +102,9 @@ class SupplyManager(
         }
         val x = (baseX + offset()).toInt()
         val z = (baseZ + offset()).toInt()
+        if (!plugin.isEnabled) return
         world.getChunkAtAsync(x shr 4, z shr 4, true).whenComplete { chunk, _ ->
+            if (!plugin.isEnabled) return@whenComplete
             val snapshot = chunk?.getChunkSnapshot(true, true, false)
             val safe = snapshot?.let { safeGround(world, it, x, z) }
             if (safe != null) done(safe) else findGround(world, baseX, baseZ, attempt + 1, fallback, done)
@@ -125,6 +128,7 @@ class SupplyManager(
 
     private fun createSupply(world: World, location: Location) {
         scheduler.region(location) {
+            if (!plugin.isEnabled) return@region
             runCatching {
                 val chunk = location.chunk
                 chunk.addPluginChunkTicket(plugin)

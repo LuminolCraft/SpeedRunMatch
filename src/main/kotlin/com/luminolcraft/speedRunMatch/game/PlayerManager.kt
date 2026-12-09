@@ -221,8 +221,7 @@ class PlayerManager(
 
             PlayerState.WATCHING -> {
                 matchPlayer.reset()
-                // 不以旁观者身份回来
-                player.gameMode = GameMode.SURVIVAL
+                // 旁观模式在 onJoin 的实体线程里恢复，避免对将退休实体写状态
             }
 
             PlayerState.GAMING -> {

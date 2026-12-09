@@ -2,11 +2,11 @@ package com.luminolcraft.speedRunMatch.data
 
 import java.sql.Connection
 import java.sql.ResultSet
-import java.util.UUID
+import java.util.*
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executor
-import java.util.function.Supplier
+import java.util.concurrent.TimeUnit
 import java.util.logging.Level
 import java.util.logging.Logger
 import kotlin.math.floor
@@ -22,6 +22,7 @@ class StatsRepository(
 
     private val table = database.config.table
     private val cache = ConcurrentHashMap<UUID, PlayerStats>()
+    private val pending: MutableSet<CompletableFuture<*>> = ConcurrentHashMap.newKeySet()
 
     init {
         require(TABLE_NAME_PATTERN.matches(table)) { "非法数据表名: $table" }
@@ -141,12 +142,12 @@ class StatsRepository(
         connection.createStatement().use { statement ->
             statement.executeUpdate(
                 "CREATE TABLE IF NOT EXISTS $table (" +
-                    "uuid VARCHAR(36) NOT NULL PRIMARY KEY, " +
-                    "name VARCHAR(64) NOT NULL DEFAULT '', " +
-                    "wins INTEGER NOT NULL DEFAULT 0, " +
-                    "losses INTEGER NOT NULL DEFAULT 0, " +
-                    "best_time_ms BIGINT NULL, " +
-                    "last_time_ms BIGINT NULL)"
+                        "uuid VARCHAR(36) NOT NULL PRIMARY KEY, " +
+                        "name VARCHAR(64) NOT NULL DEFAULT '', " +
+                        "wins INTEGER NOT NULL DEFAULT 0, " +
+                        "losses INTEGER NOT NULL DEFAULT 0, " +
+                        "best_time_ms BIGINT NULL, " +
+                        "last_time_ms BIGINT NULL)"
             )
         }
     }
@@ -179,9 +180,30 @@ class StatsRepository(
         }
     }
 
+    /** 等待所有在途写库完成（关服前调用），返回是否在超时前清空。 */
+    fun awaitPending(timeoutMs: Long): Boolean {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (true) {
+            val snapshot = pending.toList()
+            if (snapshot.isEmpty()) return true
+            val remaining = deadline - System.currentTimeMillis()
+            if (remaining <= 0) {
+                logger.severe("等待数据库写入超时，仍有 ${snapshot.size} 个操作未完成")
+                return false
+            }
+            try {
+                CompletableFuture.allOf(*snapshot.toTypedArray()).get(remaining, TimeUnit.MILLISECONDS)
+            } catch (_: Exception) {
+                // 某个写入失败或超时：完成的会被 whenComplete 移除，循环重算剩余时间
+            }
+        }
+    }
+
     private fun <T> submit(block: () -> T): CompletableFuture<T> {
         val future = CompletableFuture.supplyAsync({ block() }, executor)
+        pending.add(future)
         future.whenComplete { _, error ->
+            pending.remove(future)
             if (error != null) {
                 logger.log(Level.WARNING, "数据库操作失败 ($table)", error)
             }
@@ -199,37 +221,37 @@ class StatsRepository(
     private val saveSql: String = when (database.config.type) {
         DbType.SQLITE ->
             "INSERT INTO $table (uuid, name, wins, losses, best_time_ms, last_time_ms) VALUES (?, ?, ?, ?, ?, ?) " +
-                "ON CONFLICT(uuid) DO UPDATE SET name = excluded.name, wins = excluded.wins, " +
-                "losses = excluded.losses, best_time_ms = excluded.best_time_ms, last_time_ms = excluded.last_time_ms"
+                    "ON CONFLICT(uuid) DO UPDATE SET name = excluded.name, wins = excluded.wins, " +
+                    "losses = excluded.losses, best_time_ms = excluded.best_time_ms, last_time_ms = excluded.last_time_ms"
 
         DbType.MYSQL ->
             "INSERT INTO $table (uuid, name, wins, losses, best_time_ms, last_time_ms) VALUES (?, ?, ?, ?, ?, ?) " +
-                "ON DUPLICATE KEY UPDATE name = VALUES(name), wins = VALUES(wins), " +
-                "losses = VALUES(losses), best_time_ms = VALUES(best_time_ms), last_time_ms = VALUES(last_time_ms)"
+                    "ON DUPLICATE KEY UPDATE name = VALUES(name), wins = VALUES(wins), " +
+                    "losses = VALUES(losses), best_time_ms = VALUES(best_time_ms), last_time_ms = VALUES(last_time_ms)"
     }
 
     private val winSql: String = when (database.config.type) {
         DbType.SQLITE ->
             "INSERT INTO $table (uuid, name, wins, losses, best_time_ms, last_time_ms) VALUES (?, ?, 1, 0, ?, ?) " +
-                "ON CONFLICT(uuid) DO UPDATE SET name = excluded.name, wins = wins + 1, " +
-                "best_time_ms = CASE WHEN best_time_ms IS NULL OR excluded.best_time_ms < best_time_ms " +
-                "THEN excluded.best_time_ms ELSE best_time_ms END, last_time_ms = excluded.last_time_ms"
+                    "ON CONFLICT(uuid) DO UPDATE SET name = excluded.name, wins = wins + 1, " +
+                    "best_time_ms = CASE WHEN best_time_ms IS NULL OR excluded.best_time_ms < best_time_ms " +
+                    "THEN excluded.best_time_ms ELSE best_time_ms END, last_time_ms = excluded.last_time_ms"
 
         DbType.MYSQL ->
             "INSERT INTO $table (uuid, name, wins, losses, best_time_ms, last_time_ms) VALUES (?, ?, 1, 0, ?, ?) " +
-                "ON DUPLICATE KEY UPDATE name = VALUES(name), wins = wins + 1, " +
-                "best_time_ms = CASE WHEN best_time_ms IS NULL OR VALUES(best_time_ms) < best_time_ms " +
-                "THEN VALUES(best_time_ms) ELSE best_time_ms END, last_time_ms = VALUES(last_time_ms)"
+                    "ON DUPLICATE KEY UPDATE name = VALUES(name), wins = wins + 1, " +
+                    "best_time_ms = CASE WHEN best_time_ms IS NULL OR VALUES(best_time_ms) < best_time_ms " +
+                    "THEN VALUES(best_time_ms) ELSE best_time_ms END, last_time_ms = VALUES(last_time_ms)"
     }
 
     private val lossSql: String = when (database.config.type) {
         DbType.SQLITE ->
             "INSERT INTO $table (uuid, name, wins, losses, best_time_ms, last_time_ms) VALUES (?, ?, 0, 1, NULL, NULL) " +
-                "ON CONFLICT(uuid) DO UPDATE SET name = excluded.name, losses = losses + 1"
+                    "ON CONFLICT(uuid) DO UPDATE SET name = excluded.name, losses = losses + 1"
 
         DbType.MYSQL ->
             "INSERT INTO $table (uuid, name, wins, losses, best_time_ms, last_time_ms) VALUES (?, ?, 0, 1, NULL, NULL) " +
-                "ON DUPLICATE KEY UPDATE name = VALUES(name), losses = losses + 1"
+                    "ON DUPLICATE KEY UPDATE name = VALUES(name), losses = losses + 1"
     }
 
     companion object {

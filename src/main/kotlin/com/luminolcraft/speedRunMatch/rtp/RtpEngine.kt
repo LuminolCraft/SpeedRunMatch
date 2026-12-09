@@ -5,6 +5,7 @@ import com.luminolcraft.speedRunMatch.config.Lang
 import com.luminolcraft.speedRunMatch.config.Settings
 import com.luminolcraft.speedRunMatch.game.PlayerState
 import com.luminolcraft.speedRunMatch.schedule.Scheduler
+import io.papermc.paper.threadedregions.scheduler.ScheduledTask
 import org.bukkit.GameMode
 import org.bukkit.Location
 import org.bukkit.Material
@@ -14,6 +15,7 @@ import org.bukkit.entity.Player
 import java.security.SecureRandom
 import java.util.*
 import java.util.concurrent.CompletableFuture
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.logging.Level
 import kotlin.math.cos
@@ -69,8 +71,13 @@ class RtpEngine(
         next(0)
     }
 
-    /** 全部传送；回调在 global region 执行。 */
-    fun teleport(players: List<Player>, locations: Map<UUID, Location>, onComplete: (List<Player>) -> Unit) {
+    /** 全部传送；每位玩家保证回调一次，onComplete 在 global region 执行。 */
+    fun teleport(
+        players: List<Player>,
+        locations: Map<UUID, Location>,
+        onPlayerSuccess: (Player) -> Unit,
+        onComplete: (List<Player>) -> Unit
+    ) {
         if (players.isEmpty()) {
             scheduler.global { onComplete(emptyList()) }
             return
@@ -78,45 +85,70 @@ class RtpEngine(
         val pending = AtomicInteger(players.size)
         val succeeded = Collections.synchronizedList(mutableListOf<Player>())
 
+        fun oneDone(ok: Boolean, player: Player) {
+            if (ok) {
+                succeeded.add(player)
+                onPlayerSuccess(player)
+            }
+            if (pending.decrementAndGet() == 0) scheduler.global { onComplete(succeeded) }
+        }
+
         players.forEach { player ->
             val location = locations[player.uniqueId]
             if (location == null || plugin.playerManager.of(player).state != PlayerState.WAITING) {
-                if (pending.decrementAndGet() == 0) scheduler.global { onComplete(succeeded) }
+                oneDone(false, player)
                 return@forEach
             }
-            teleportOne(player, location, 0) { ok ->
-                if (ok) succeeded.add(player)
-                if (pending.decrementAndGet() == 0) scheduler.global { onComplete(succeeded) }
-            }
+            teleportPlayer(player, location) { ok -> oneDone(ok, player) }
         }
     }
 
-    private fun teleportOne(player: Player, location: Location, attempt: Int, callback: (Boolean) -> Unit) {
-        scheduler.entity(player) {
-            if (attempt == 0) {
-                player.inventory.clear()
-                player.activePotionEffects.forEach { player.removePotionEffect(it.type) }
-                player.gameMode = GameMode.SURVIVAL
-                player.foodLevel = 20
-                player.saturation = 20f
-                player.exhaustion = 0f
-                player.fireTicks = 0
-                player.fallDistance = 0f
-                player.health = player.getAttribute(Attribute.MAX_HEALTH)?.value ?: 20.0
-                player.setRespawnLocation(null, true)
-            }
-            player.teleportAsync(location).whenComplete { ok, error ->
-                if (ok == true) {
-                    scheduler.entity(player) { player.setRespawnLocation(location, true) }
-                    callback(true)
-                } else if (attempt == 0) {
-                    teleportOne(player, location, 1, callback)
-                } else {
-                    if (error != null) plugin.logger.log(Level.WARNING, "传送玩家 ${player.name} 失败", error)
-                    callback(false)
+    /**
+     * 单玩家传送：retired 覆盖“实体退休导致任务被丢弃”，20 秒兜底超时覆盖 teleportAsync 不回调。
+     * 无论成功/失败/重试，callback 恰好执行一次。
+     */
+    private fun teleportPlayer(player: Player, location: Location, callback: (Boolean) -> Unit) {
+        val done = AtomicBoolean(false)
+        var timeoutTask: ScheduledTask? = null
+
+        fun finish(ok: Boolean) {
+            if (!done.compareAndSet(false, true)) return
+            timeoutTask?.cancel()
+            callback(ok)
+        }
+
+        fun attempt(retry: Boolean) {
+            scheduler.entity(player, { finish(false) }) {
+                if (!retry) preparePlayer(player)
+                player.teleportAsync(location).whenComplete { ok, error ->
+                    if (ok == true) {
+                        scheduler.entity(player) { player.setRespawnLocation(location, true) }
+                        finish(true)
+                    } else if (!retry) {
+                        attempt(true)
+                    } else {
+                        if (error != null) plugin.logger.log(Level.WARNING, "传送玩家 ${player.name} 失败", error)
+                        finish(false)
+                    }
                 }
             }
         }
+
+        timeoutTask = scheduler.globalLater(TELEPORT_TIMEOUT_TICKS) { finish(false) }
+        attempt(false)
+    }
+
+    private fun preparePlayer(player: Player) {
+        player.inventory.clear()
+        player.activePotionEffects.forEach { player.removePotionEffect(it.type) }
+        player.gameMode = GameMode.SURVIVAL
+        player.foodLevel = 20
+        player.saturation = 20f
+        player.exhaustion = 0f
+        player.fireTicks = 0
+        player.fallDistance = 0f
+        player.health = player.getAttribute(Attribute.MAX_HEALTH)?.value ?: 20.0
+        player.setRespawnLocation(null, true)
     }
 
     private fun findLocation(world: World, chosen: List<Location>, deadline: Long, callback: (Location?) -> Unit) {
@@ -265,6 +297,7 @@ class RtpEngine(
 
     companion object {
         private const val MAX_COORDINATE = 29_999_984.0
+        private const val TELEPORT_TIMEOUT_TICKS = 400L
         private const val RECURSION_GUARD = 16
 
         private val DANGEROUS_TOP = setOf(

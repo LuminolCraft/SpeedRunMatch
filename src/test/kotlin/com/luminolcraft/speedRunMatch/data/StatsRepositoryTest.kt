@@ -5,11 +5,14 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.io.File
 import java.util.UUID
+import java.util.concurrent.Executor
 import java.util.logging.Level
 import java.util.logging.Logger
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class StatsRepositoryTest {
 
@@ -39,6 +42,36 @@ class StatsRepositoryTest {
 
     private fun repository(): StatsRepository =
         StatsRepository(logger, newDatabase()).also { it.init() }
+
+    @Test
+    fun `await pending waits for deferred writes`() {
+        val queued = mutableListOf<Runnable>()
+        val deferred = Executor { command -> queued.add(command) }
+        val repository = StatsRepository(logger, newDatabase(), deferred)
+        repository.init()
+
+        repository.recordWin(UUID.randomUUID(), "Eve", 1234)
+
+        assertFalse(repository.awaitPending(100))
+
+        queued.forEach { it.run() }
+
+        assertTrue(repository.awaitPending(1000))
+    }
+
+    @Test
+    fun `failed write leaves pending set empty`() {
+        val database = newDatabase()
+        val executor = Executor { command -> command.run() }
+        val repository = StatsRepository(logger, database, executor)
+        repository.init()
+        database.close()
+
+        val future = repository.recordWin(UUID.randomUUID(), "Eve", 1234)
+
+        assertTrue(future.isCompletedExceptionally)
+        assertTrue(repository.awaitPending(1000))
+    }
 
     @Test
     fun `unknown player returns null and empty stats`() {

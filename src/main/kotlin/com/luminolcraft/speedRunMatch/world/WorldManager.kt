@@ -8,11 +8,14 @@ import net.kyori.adventure.key.Key
 import net.thenextlvl.worlds.Dimension
 import net.thenextlvl.worlds.Level
 import net.thenextlvl.worlds.WorldsAccess
+import io.papermc.paper.threadedregions.scheduler.ScheduledTask
 import org.bukkit.Bukkit
 import org.bukkit.NamespacedKey
 import org.bukkit.World
 import java.security.SecureRandom
 import java.util.concurrent.CompletableFuture
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.logging.Level as LogLevel
 
 /**
@@ -41,10 +44,28 @@ class WorldManager(
         get() = overworld != null && netherWorld != null && endWorld != null
 
     private val random = SecureRandom()
+    private val preparing = AtomicBoolean(false)
+    private val retryCount = AtomicInteger(0)
+    private var retryTask: ScheduledTask? = null
 
     private data class Target(val name: String, val key: NamespacedKey, val dimension: Dimension)
 
     fun prepare(onComplete: (Boolean) -> Unit) {
+        doPrepare(onComplete)
+    }
+
+    /** /sr reload 且当前 PREPARING 时调用：清零重试计数并立即再试。 */
+    fun retryNow(onComplete: (Boolean) -> Unit) {
+        retryCount.set(0)
+        retryTask?.cancel()
+        retryTask = null
+        doPrepare(onComplete)
+    }
+
+    private fun doPrepare(onComplete: (Boolean) -> Unit) {
+        if (!preparing.compareAndSet(false, true)) {
+            return
+        }
         val seed = random.nextLong()
         plugin.logger.info("准备比赛世界，三世界共用种子: $seed")
 
@@ -71,22 +92,35 @@ class WorldManager(
         }
 
         chain.whenComplete { _, error ->
+            preparing.set(false)
             if (error != null) {
                 plugin.logger.log(LogLevel.SEVERE, "准备比赛世界失败", error)
             }
             val ok = error == null && !failed
             if (ok) {
+                retryCount.set(0)
                 overworld = worlds["match"]
                 netherWorld = worlds["match_nether"]
                 endWorld = worlds["match_the_end"]
+                scheduler.global { onComplete(true) }
+                return@whenComplete
             }
-            scheduler.global {
-                if (!ok) {
+
+            val attempt = retryCount.incrementAndGet()
+            if (attempt <= MAX_RETRIES) {
+                plugin.logger.warning("比赛世界准备失败，将在 30 秒后进行第 $attempt/$MAX_RETRIES 次自动重试")
+                retryTask = scheduler.globalLater(RETRY_DELAY_TICKS) {
+                    retryTask = null
+                    doPrepare(onComplete)
+                }
+            } else {
+                plugin.logger.severe("比赛世界准备失败，已达 $MAX_RETRIES 次自动重试上限，等待 /sr reload 重试")
+                scheduler.global {
                     Bukkit.getOnlinePlayers()
                         .filter { it.hasPermission("speedrunmatch.admin") }
                         .forEach { lang.send(it, "world.failed") }
+                    onComplete(false)
                 }
-                onComplete(ok)
             }
         }
     }
@@ -151,4 +185,9 @@ class WorldManager(
     }
 
     private fun NamespacedKey.toAdventure(): Key = Key.key(namespace, key)
+
+    companion object {
+        private const val MAX_RETRIES = 3
+        private const val RETRY_DELAY_TICKS = 600L
+    }
 }

@@ -123,9 +123,19 @@ class Main : JavaPlugin() {
     }
 
     override fun onDisable() {
+        // 1. 停掉本插件拥有的全部定时任务（region/entity 不会被 Folia 自动取消）
+        if (::matchManager.isInitialized) {
+            matchManager.shutdown()
+        }
+        // 2. 等在途写库完成，必须早于 cancelAll，否则排队的 async 任务被丢弃
+        if (::statsRepository.isInitialized) {
+            statsRepository.awaitPending(5000)
+        }
+        // 3. 取消 global/async 任务
         if (::scheduler.isInitialized) {
             scheduler.cancelAll()
         }
+        // 4. 关闭连接池
         if (::database.isInitialized) {
             database.close()
         }
