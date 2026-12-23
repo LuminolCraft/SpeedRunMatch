@@ -72,6 +72,9 @@ state must go through `MatchManager`, not listeners directly.
   `com.luminolcraft.speedRunMatch.shaded.*`.
 - **Shutdown-safe tasks.** Any scheduled task the plugin owns must be cancellable and registered for
   cancellation in `shutdown()`; in-flight DB writes must be awaitable.
+- **Positive tick delays.** Folia scheduling `delayTicks` / `periodTicks` must be `> 0`; never pass `0`
+  or a negative value. Use `1L` when immediate execution is intended. `Scheduler`'s wrappers already
+  clamp `<= 0` to `1L`.
 
 ## Code style
 

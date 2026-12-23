@@ -147,7 +147,7 @@ class MatchManager(
         worldWaitNotified = false
         val seconds = countdown.remainingSeconds
         waiting.forEach {
-            it.sendActionBar(lang.component("countdown.seconds", Placeholder.unparsed("seconds", seconds.toString())))
+            it.sendActionBar(lang.component("countdown.actionbar", Placeholder.unparsed("countdown", seconds.toString())))
         }
     }
 
@@ -324,6 +324,7 @@ class MatchManager(
                 worldManager.endWorld?.spawnLocation?.let { player.teleportAsync(it) }
             }
             lang.send(player, "game.watching")
+            playerManager.clearInventory(player)
             playerManager.refreshItems(player)
         } else if (matchPlayer.state == PlayerState.IDLE && playerManager.inMatchWorld(player.world)) {
             playerManager.clearRespawn(player)
@@ -370,6 +371,7 @@ class MatchManager(
                     }
                     lang.send(player, "game.watching")
                 }
+                playerManager.clearInventory(player)
                 playerManager.refreshItems(player)
             }
         }
@@ -435,14 +437,13 @@ class MatchManager(
             val state = playerManager.of(it).state
             state == PlayerState.GAMING || state == PlayerState.WATCHING
         }
+        // 断线参赛者重连后由 onJoin 先执行同套清空重置再发菜单物品
+        participants.filter { Bukkit.getPlayer(it.uuid)?.isOnline != true }
+            .forEach { playerManager.markPendingClear(it.uuid) }
         targets.forEach { player ->
             playerManager.of(player).reset()
-            playerManager.clearRespawn(player)
             playerManager.teleportToLobby(player)
-            playerManager.refreshItems(player)
-            scheduler.entity(player) {
-                if (player.gameMode == GameMode.SPECTATOR) player.gameMode = GameMode.SURVIVAL
-            }
+            playerManager.resetToLobby(player)
         }
         // 离线参赛者同样重置，重连时走大厅
         participants.forEach { playerManager.of(it.uuid).reset() }

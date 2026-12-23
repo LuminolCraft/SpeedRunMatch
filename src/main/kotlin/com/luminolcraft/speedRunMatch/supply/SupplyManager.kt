@@ -144,16 +144,23 @@ class SupplyManager(
                 }
 
                 val particleLocation = location.clone().add(0.0, 0.5, 0.0)
-                val particleTask = scheduler.regionTimer(location, 1L, 20L) { // delayTicks > 0
-                    world.spawnParticle(
-                        settings.supply.particle,
-                        particleLocation,
-                        8,
-                        settings.supply.radius / 2,
-                        settings.supply.radius / 2,
-                        settings.supply.radius / 2,
-                        0.0
-                    )
+                val particleTask = scheduler.regionTimer(location, 1L, 1L) { // delayTicks > 0
+                    // 每 tick 随机相位旋转 64 点圆圈，逐点单粒子形成完整光圈
+                    val phase = random.nextDouble() * Math.PI * 2
+                    val y = particleLocation.y
+                    for ([dx, dz] in SupplyGeometry.ringPoints(settings.supply.radius, PARTICLE_RING_POINTS, phase)) {
+                        world.spawnParticle(
+                            settings.supply.particle,
+                            particleLocation.x + dx,
+                            y,
+                            particleLocation.z + dz,
+                            1,
+                            0.0,
+                            0.0,
+                            0.0,
+                            0.0
+                        )
+                    }
                 }
                 val residenceTask = scheduler.regionTimer(location, 20L, 20L) { tickResidence() }
 
@@ -240,6 +247,7 @@ class SupplyManager(
 
     companion object {
         private const val WAYPOINT_TRANSMIT_RANGE = 100000.0
+        private const val PARTICLE_RING_POINTS = 64
 
         private val DANGEROUS_TOP = setOf(
             Material.WATER,

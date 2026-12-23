@@ -87,7 +87,7 @@ class SettingsTest {
         assertEquals(24362, settings.rtp.radius)
         assertEquals(1000, settings.rtp.minDistance)
         assertEquals(3.0, settings.supply.radius)
-        assertEquals(Particle.END_ROD, settings.supply.particle)
+        assertEquals(Particle.WITCH, settings.supply.particle)
         assertEquals(Color.BLUE, settings.supply.waypointColor)
         assertEquals(DbType.SQLITE, settings.database.type)
         assertEquals("speedrun_stats", settings.database.table)

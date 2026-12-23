@@ -170,6 +170,8 @@ class Lang(private val logger: Logger, private val configFile: File) {
 
             "lobby.join-waiting" to "<green>已加入等待队列。</green> <gray>(<white><current></white>/<white><max></white>)</gray>",
             "lobby.leave-waiting" to "<gray>已离开等待队列。</gray>",
+            "lobby.queue-joined" to "<green><player>加入了游戏 <white><current></white>/<white><max></white></green>",
+            "lobby.queue-left" to "<gray><player>退出了游戏 <white><current></white>/<white><max></white></gray>",
             "lobby.queue-full" to "<red>比赛人数已满。</red>",
             "lobby.already-waiting" to "<red>你已经在等待队列中。</red>",
             "lobby.already-gaming" to "<red>比赛已经开始了。</red>",
@@ -180,6 +182,7 @@ class Lang(private val logger: Logger, private val configFile: File) {
             "countdown.starting" to "<gradient:#00E5FF:#00FFAA>比赛即将开始</gradient>",
             "countdown.cancelled" to "<red>人数不足，倒计时已取消。</red>",
             "countdown.seconds" to "<yellow><seconds></yellow>",
+            "countdown.actionbar" to "<yellow>倒计时：<countdown>s</yellow>",
             "countdown.title" to "<gradient:#00E5FF:#00FFAA>比赛开始倒计时</gradient>",
             "countdown.subtitle" to "<yellow><seconds></yellow>",
 
@@ -212,6 +215,8 @@ class Lang(private val logger: Logger, private val configFile: File) {
             "game.finished" to "<gradient:#FFD700:#FFA500>比赛结束</gradient>",
             "game.elapsed" to "<gray>速通用时：<aqua><time></aqua>",
             "game.leave-gaming" to "<gray>你已退出比赛。</gray>",
+            "game.player-left" to "<gray><player>退出了游戏</gray>",
+            "game.player-disconnected" to "<gray><player>断开连接</gray>",
             "game.reconnect-restored" to "<green>已恢复到比赛位置。</green>",
             "game.reconnect-location-unavailable" to "<gray>无法恢复原位，已传送至比赛世界出生点。</gray>",
 

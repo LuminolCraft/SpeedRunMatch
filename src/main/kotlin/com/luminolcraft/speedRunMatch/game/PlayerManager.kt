@@ -1,16 +1,20 @@
 package com.luminolcraft.speedRunMatch.game
 
 import com.luminolcraft.speedRunMatch.Main
+import com.luminolcraft.speedRunMatch.config.DisconnectBehavior
 import com.luminolcraft.speedRunMatch.config.Lang
 import com.luminolcraft.speedRunMatch.config.Settings
 import com.luminolcraft.speedRunMatch.item.LobbyItems
 import com.luminolcraft.speedRunMatch.schedule.Scheduler
 import com.luminolcraft.speedRunMatch.team.PartyManager
+import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder
+import net.kyori.adventure.text.minimessage.tag.resolver.TagResolver
 import org.bukkit.Bukkit
 import org.bukkit.GameMode
 import org.bukkit.Location
 import org.bukkit.World
+import org.bukkit.attribute.Attribute
 import org.bukkit.entity.Player
 import java.util.*
 import java.util.concurrent.ConcurrentHashMap
@@ -25,6 +29,13 @@ class PlayerManager(
 ) {
 
     private val players = ConcurrentHashMap<UUID, MatchPlayer>()
+
+    /** 比赛结束时已断线的参赛者：重连后先执行大厅清空重置再发菜单物品。 */
+    private val pendingClear = ConcurrentHashMap.newKeySet<UUID>()
+
+    fun markPendingClear(uuid: UUID) {
+        pendingClear.add(uuid)
+    }
 
     fun of(uuid: UUID): MatchPlayer = players.computeIfAbsent(uuid) { MatchPlayer(it, PlayerState.IDLE) }
 
@@ -92,10 +103,11 @@ class PlayerManager(
         matchPlayer.lastTimeMs = null
 
         teleportToWaiting(player)
+        clearInventory(player)
         refreshItems(player)
-        lang.send(
-            player,
-            "lobby.join-waiting",
+        broadcastToWaiting(
+            "lobby.queue-joined",
+            Placeholder.component("player", Component.text(player.name)),
             Placeholder.unparsed("current", waitingCount().toString()),
             Placeholder.unparsed("max", settings.maxPlayers.toString())
         )
@@ -113,6 +125,7 @@ class PlayerManager(
         teleportToLobby(player)
         refreshItems(player)
         lang.send(player, "lobby.leave-waiting")
+        broadcastQueueLeft(player)
         plugin.matchManager.onQueueChanged()
     }
 
@@ -131,6 +144,7 @@ class PlayerManager(
             }
             lang.send(player, "game.watching")
         }
+        clearInventory(player)
         refreshItems(player)
     }
 
@@ -140,26 +154,20 @@ class PlayerManager(
             PlayerState.WAITING -> leaveQueue(player)
 
             PlayerState.GAMING -> {
-                // 先标记失败再离场，最后检查全员失败，避免 endMatch 重复处理本人
+                // 先广播并标记失败再离场，最后检查全员失败，避免 endMatch 重复处理本人
+                broadcastGaming("game.player-left", player)
                 plugin.matchManager.markGamingLeave(player.uniqueId)
                 of(player).reset()
-                clearRespawn(player)
-                scheduler.entity(player) {
-                    if (player.gameMode == GameMode.SPECTATOR) player.gameMode = GameMode.SURVIVAL
-                }
+                resetToLobby(player)
                 teleportToLobby(player)
-                refreshItems(player)
                 lang.send(player, "game.leave-gaming")
                 plugin.matchManager.checkAllFailed()
             }
 
             PlayerState.WATCHING -> {
                 of(player).reset()
-                scheduler.entity(player) {
-                    if (player.gameMode == GameMode.SPECTATOR) player.gameMode = GameMode.SURVIVAL
-                }
+                resetToLobby(player)
                 teleportToLobby(player)
-                refreshItems(player)
             }
 
             PlayerState.IDLE -> lang.send(player, "general.not-in-match")
@@ -175,6 +183,7 @@ class PlayerManager(
         clearRespawn(player)
         teleportToLobby(player)
         refreshItems(player)
+        broadcastQueueLeft(player)
         plugin.matchManager.onQueueChanged()
     }
 
@@ -182,7 +191,15 @@ class PlayerManager(
         val matchPlayer = of(player)
         when (matchPlayer.state) {
             // 断线即退出队列/观战；GAMING 按 gaming-disconnect 恢复
-            PlayerState.WAITING, PlayerState.WATCHING -> {
+            PlayerState.WAITING -> {
+                matchPlayer.reset()
+                partyManager.leave(player.uniqueId)
+                teleportToLobby(player)
+                broadcastQueueLeft(player)
+                plugin.matchManager.onQueueChanged()
+            }
+
+            PlayerState.WATCHING -> {
                 matchPlayer.reset()
                 partyManager.leave(player.uniqueId)
                 teleportToLobby(player)
@@ -197,12 +214,16 @@ class PlayerManager(
             }
         }
         scheduler.entity(player) {
-            // 旁观残留的模式恢复；重连恢复比赛的玩家保持原模式
+            // 残留旁观模式恢复；重连恢复比赛的玩家不受影响
             if (player.gameMode == GameMode.SPECTATOR && matchPlayer.state != PlayerState.WATCHING) {
-                player.gameMode = GameMode.SURVIVAL
+                player.gameMode = GameMode.ADVENTURE
             }
         }
-        refreshItems(player)
+        if (pendingClear.remove(player.uniqueId)) {
+            resetToLobby(player)
+        } else {
+            refreshItems(player)
+        }
     }
 
     /**
@@ -216,6 +237,7 @@ class PlayerManager(
             PlayerState.WAITING -> {
                 matchPlayer.reset()
                 partyManager.leave(player.uniqueId)
+                broadcastQueueLeft(player)
                 plugin.matchManager.onQueueChanged()
             }
 
@@ -225,7 +247,30 @@ class PlayerManager(
             }
 
             PlayerState.GAMING -> {
+                // 退出事件在玩家实体线程执行，可直接读位置并清空背包
                 matchPlayer.lastLocation = player.location.clone()
+                broadcastGaming("game.player-disconnected", player)
+                if (settings.disconnectBehavior == DisconnectBehavior.SPECTATE) {
+                    // 掉线瞬间原地散落非插件物品并清空背包，仅触发一次
+                    val deathLocation = player.location.clone()
+                    val drops = run {
+                        val inventory = player.inventory
+                        val stacks = buildList {
+                            addAll(inventory.storageContents)
+                            addAll(inventory.armorContents)
+                            add(inventory.itemInOffHand)
+                        }
+                        stacks
+                            .filterNotNull()
+                            .filter { !it.isEmpty && !lobbyItems.isPluginItem(it) }
+                            .map { it.clone() }
+                    }
+                    player.inventory.clear()
+                    scheduler.region(deathLocation) {
+                        val world = deathLocation.world ?: return@region
+                        drops.forEach { world.dropItemNaturally(deathLocation, it) }
+                    }
+                }
                 // 断线事件期间玩家仍在在线列表内，延迟一 tick 再判定是否已无人在打
                 scheduler.globalLater(1L) { plugin.matchManager.checkAllFailed() }
             }
@@ -241,6 +286,52 @@ class PlayerManager(
         return key == settings.worldKeys.match.asString() ||
                 key == settings.worldKeys.nether.asString() ||
                 key == settings.worldKeys.end.asString()
+    }
+
+    /** 仅清空主背包、盔甲与副手（实体线程）；需早于 refreshItems。 */
+    fun clearInventory(player: Player) {
+        scheduler.entity(player) { player.inventory.clear() }
+    }
+
+    /** 调度完整回大厅重置：清空、恢复状态、清重生点并发菜单物品，同一实体任务内按序完成。 */
+    fun resetToLobby(player: Player) {
+        scheduler.entity(player) {
+            val inventory = player.inventory
+            inventory.clear()
+            player.activePotionEffects.map { it.type }.forEach { player.removePotionEffect(it) }
+            player.gameMode = GameMode.ADVENTURE
+            player.health = player.getAttribute(Attribute.MAX_HEALTH)?.value ?: 20.0
+            player.foodLevel = 20
+            player.saturation = 20f
+            player.exhaustion = 0f
+            player.fireTicks = 0
+            player.fallDistance = 0f
+            player.exp = 0f
+            player.level = 0
+            player.setRespawnLocation(null, true)
+            lobbyItems.refresh(player, of(player).state, false)
+        }
+    }
+
+    private fun broadcastToWaiting(key: String, vararg placeholders: TagResolver) {
+        waitingPlayers().forEach { lang.send(it, key, *placeholders) }
+    }
+
+    private fun broadcastQueueLeft(player: Player) {
+        broadcastToWaiting(
+            "lobby.queue-left",
+            Placeholder.component("player", Component.text(player.name)),
+            Placeholder.unparsed("current", waitingCount().toString()),
+            Placeholder.unparsed("max", settings.maxPlayers.toString())
+        )
+    }
+
+    private fun broadcastGaming(key: String, subject: Player) {
+        Bukkit.getOnlinePlayers()
+            .filter { it.uniqueId != subject.uniqueId && of(it).state == PlayerState.GAMING }
+            .forEach {
+                lang.send(it, key, Placeholder.component("player", Component.text(subject.name)))
+            }
     }
 
     fun refreshItems(player: Player) {

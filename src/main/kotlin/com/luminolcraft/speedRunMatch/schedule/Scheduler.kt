@@ -17,11 +17,17 @@ class Scheduler(private val plugin: Plugin) {
         Bukkit.getGlobalRegionScheduler().execute(plugin) { task() }
     }
 
+    /** Folia 要求 tick 参数 > 0：<= 0 统一修正为 1L。 */
     fun globalLater(delayTicks: Long, task: () -> Unit): ScheduledTask =
-        Bukkit.getGlobalRegionScheduler().runDelayed(plugin, { task() }, delayTicks)
+        Bukkit.getGlobalRegionScheduler().runDelayed(plugin, { task() }, delayTicks.coerceAtLeast(1L))
 
     fun globalTimer(delayTicks: Long, periodTicks: Long, task: () -> Unit): ScheduledTask =
-        Bukkit.getGlobalRegionScheduler().runAtFixedRate(plugin, { task() }, delayTicks, periodTicks)
+        Bukkit.getGlobalRegionScheduler().runAtFixedRate(
+            plugin,
+            { task() },
+            delayTicks.coerceAtLeast(1L),
+            periodTicks.coerceAtLeast(1L)
+        )
 
     fun region(location: Location, task: () -> Unit) {
         if (!plugin.isEnabled) return
@@ -29,10 +35,21 @@ class Scheduler(private val plugin: Plugin) {
     }
 
     fun regionLater(location: Location, delayTicks: Long, task: () -> Unit): ScheduledTask =
-        Bukkit.getRegionScheduler().runDelayed(plugin, location, { task() }, delayTicks)
+        Bukkit.getRegionScheduler().runDelayed(
+            plugin,
+            location,
+            { task() },
+            delayTicks.coerceAtLeast(1L)
+        )
 
     fun regionTimer(location: Location, delayTicks: Long, periodTicks: Long, task: () -> Unit): ScheduledTask =
-        Bukkit.getRegionScheduler().runAtFixedRate(plugin, location, { task() }, delayTicks, periodTicks)
+        Bukkit.getRegionScheduler().runAtFixedRate(
+            plugin,
+            location,
+            { task() },
+            delayTicks.coerceAtLeast(1L),
+            periodTicks.coerceAtLeast(1L)
+        )
 
     fun entity(entity: Entity, task: () -> Unit) {
         entity(entity, null, task)
@@ -46,7 +63,7 @@ class Scheduler(private val plugin: Plugin) {
 
     fun entityLater(entity: Entity, delayTicks: Long, task: () -> Unit) {
         if (!plugin.isEnabled) return
-        entity.scheduler.runDelayed(plugin, { task() }, null, delayTicks)
+        entity.scheduler.runDelayed(plugin, { task() }, null, delayTicks.coerceAtLeast(1L))
     }
 
     /** 实体固定频率任务；task 拿到 ScheduledTask 以便自己 cancel。 */
@@ -57,7 +74,13 @@ class Scheduler(private val plugin: Plugin) {
         task: (ScheduledTask) -> Unit
     ): ScheduledTask? {
         if (!plugin.isEnabled) return null
-        return entity.scheduler.runAtFixedRate(plugin, { task(it) }, null, delayTicks, periodTicks)
+        return entity.scheduler.runAtFixedRate(
+            plugin,
+            { task(it) },
+            null,
+            delayTicks.coerceAtLeast(1L),
+            periodTicks.coerceAtLeast(1L)
+        )
     }
 
     fun async(task: () -> Unit) {

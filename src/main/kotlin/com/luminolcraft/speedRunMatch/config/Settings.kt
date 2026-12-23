@@ -575,7 +575,7 @@ class Settings(private val logger: Logger, private val configFile: File) {
         private const val DEFAULT_SUPPLY_RESIDENCE_SECONDS = 30
         private const val DEFAULT_SUPPLY_OFFSET_RANGE = 50
         private const val DEFAULT_SUPPLY_OFFSET_RETRIES = 32
-        private val DEFAULT_SUPPLY_PARTICLE = Particle.END_ROD
+        private val DEFAULT_SUPPLY_PARTICLE = Particle.WITCH
         private const val DEFAULT_WAYPOINT_COLOR_NAME = "BLUE"
 
         private const val DEFAULT_WORLD_NAMESPACE = "speedrunmatch"

@@ -1,6 +1,8 @@
 package com.luminolcraft.speedRunMatch.supply
 
 import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.random.Random
 
@@ -35,6 +37,16 @@ object SupplyGeometry {
 
     /** 选中补给点的人数：max(1, floor(n/2))。 */
     fun pickCount(n: Int): Int = maxOf(1, n / 2)
+
+    /** 半径 radius 圆周上等角均匀分布的 count 个点（相对圆心偏移），phase 为弧度相位。 */
+    fun ringPoints(radius: Double, count: Int, phase: Double): List<Pair<Double, Double>> {
+        if (count <= 0) return emptyList()
+        val step = 2 * Math.PI / count
+        return List(count) { index ->
+            val angle = phase + step * index
+            radius * cos(angle) to radius * sin(angle)
+        }
+    }
 
     /** 按权重有放回抽取，权重不要求归一化。 */
     fun <T> weightedPick(items: List<Pair<T, Double>>, random: Random): T? {

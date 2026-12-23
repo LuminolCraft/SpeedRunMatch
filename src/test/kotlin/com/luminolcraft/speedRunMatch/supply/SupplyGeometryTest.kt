@@ -1,6 +1,8 @@
 package com.luminolcraft.speedRunMatch.supply
 
 import org.junit.jupiter.api.Test
+import kotlin.math.cos
+import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.random.Random
 import kotlin.test.assertEquals
@@ -71,6 +73,41 @@ class SupplyGeometryTest {
         assertEquals(2, SupplyGeometry.pickCount(5))
         assertEquals(4, SupplyGeometry.pickCount(8))
         assertEquals(8, SupplyGeometry.pickCount(16))
+    }
+
+    @Test
+    fun `ring points are evenly spaced on given radius`() {
+        val radius = 3.0
+        val count = 64
+        val points = SupplyGeometry.ringPoints(radius, count, 0.0)
+        assertEquals(count, points.size)
+        val step = 2 * Math.PI / count
+        points.forEachIndexed { index, (x, z) ->
+            assertEquals(radius, sqrt(x * x + z * z), 1e-9)
+            assertEquals(radius * cos(step * index), x, 1e-9)
+            assertEquals(radius * sin(step * index), z, 1e-9)
+        }
+    }
+
+    @Test
+    fun `ring points rotate by phase offset`() {
+        val radius = 3.0
+        val phase = Math.PI / 8
+        val base = SupplyGeometry.ringPoints(radius, 8, 0.0)
+        val rotated = SupplyGeometry.ringPoints(radius, 8, phase)
+        rotated.forEachIndexed { index, (x, z) ->
+            val (bx, bz) = base[index]
+            assertEquals(bx * cos(phase) - bz * sin(phase), x, 1e-9)
+            assertEquals(bx * sin(phase) + bz * cos(phase), z, 1e-9)
+        }
+        assertEquals(radius * cos(phase), rotated[0].first, 1e-9)
+        assertEquals(radius * sin(phase), rotated[0].second, 1e-9)
+    }
+
+    @Test
+    fun `ring points empty for non-positive count`() {
+        assertTrue(SupplyGeometry.ringPoints(3.0, 0, 0.0).isEmpty())
+        assertTrue(SupplyGeometry.ringPoints(3.0, -1, 1.0).isEmpty())
     }
 
     @Test
