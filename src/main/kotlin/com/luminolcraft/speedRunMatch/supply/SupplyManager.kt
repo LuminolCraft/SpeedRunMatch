@@ -144,7 +144,7 @@ class SupplyManager(
                 }
 
                 val particleLocation = location.clone().add(0.0, 0.5, 0.0)
-                val particleTask = scheduler.regionTimer(location, 0L, 20L) {
+                val particleTask = scheduler.regionTimer(location, 1L, 20L) { // delayTicks > 0
                     world.spawnParticle(
                         settings.supply.particle,
                         particleLocation,

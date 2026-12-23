@@ -44,7 +44,7 @@ class RtpEngine(
         val chosen = mutableListOf<Location>()
         val results = LinkedHashMap<UUID, Location>()
         val deadline = System.currentTimeMillis() + settings.rtp.timeoutMillis
-        val progress = scheduler.globalTimer(0L, 20L) {
+        val progress = scheduler.globalTimer(1L, 20L) { // delayTicks > 0
             randomizedPlayers.forEach { player ->
                 if (player.isOnline) player.sendActionBar(lang.component("rtp.computing"))
             }
