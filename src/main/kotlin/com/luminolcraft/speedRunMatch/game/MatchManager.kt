@@ -17,6 +17,7 @@ import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder
 import net.kyori.adventure.text.minimessage.tag.resolver.TagResolver
 import org.bukkit.Bukkit
 import org.bukkit.GameMode
+import org.bukkit.Sound
 import org.bukkit.World
 import org.bukkit.entity.Player
 import java.util.*
@@ -148,6 +149,14 @@ class MatchManager(
         val seconds = countdown.remainingSeconds
         waiting.forEach {
             it.sendActionBar(lang.component("countdown.actionbar", Placeholder.unparsed("countdown", seconds.toString())))
+        }
+        if (seconds in 1..5) {
+            // global 线程不直接操作玩家：hop 到各玩家 entity 线程播音效
+            waiting.forEach { player ->
+                scheduler.entity(player) {
+                    player.playSound(player.location, Sound.BLOCK_DISPENSER_LAUNCH, 1.0f, 1.0f)
+                }
+            }
         }
     }
 

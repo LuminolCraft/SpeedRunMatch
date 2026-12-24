@@ -4,11 +4,11 @@ import com.luminolcraft.speedRunMatch.Main
 import com.luminolcraft.speedRunMatch.config.Lang
 import com.luminolcraft.speedRunMatch.config.Settings
 import com.luminolcraft.speedRunMatch.schedule.Scheduler
+import io.papermc.paper.threadedregions.scheduler.ScheduledTask
 import net.kyori.adventure.key.Key
 import net.thenextlvl.worlds.Dimension
 import net.thenextlvl.worlds.Level
 import net.thenextlvl.worlds.WorldsAccess
-import io.papermc.paper.threadedregions.scheduler.ScheduledTask
 import org.bukkit.Bukkit
 import org.bukkit.NamespacedKey
 import org.bukkit.World

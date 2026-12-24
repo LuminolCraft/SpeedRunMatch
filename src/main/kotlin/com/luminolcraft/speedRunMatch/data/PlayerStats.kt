@@ -1,6 +1,6 @@
 package com.luminolcraft.speedRunMatch.data
 
-import java.util.UUID
+import java.util.*
 
 data class PlayerStats(
     val uuid: UUID,

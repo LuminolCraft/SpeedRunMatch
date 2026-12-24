@@ -1,6 +1,6 @@
 package com.luminolcraft.speedRunMatch.game
 
-import java.util.UUID
+import java.util.*
 
 /** 开局瞬间的参赛者快照，断线/离场玩家结算时仍以此为准。 */
 class MatchParticipant(

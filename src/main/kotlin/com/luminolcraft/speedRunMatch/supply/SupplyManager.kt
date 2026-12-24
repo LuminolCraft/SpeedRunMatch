@@ -200,6 +200,19 @@ class SupplyManager(
 
             val seconds = (supply.residence[player.uniqueId] ?: 0) + 1
             supply.residence[player.uniqueId] = seconds
+            val remaining = settings.supply.residenceSeconds - seconds
+            if (remaining > 0) {
+                // region 线程不直接操作玩家：ActionBar 与音效统一 hop 到 entity 线程
+                scheduler.entity(player) {
+                    player.sendActionBar(
+                        lang.component("supply.residence-actionbar", Placeholder.unparsed("seconds", remaining.toString()))
+                    )
+                    if (remaining in 1..5) {
+                        player.playSound(player.location, Sound.BLOCK_DISPENSER_LAUNCH, 1.0f, 1.0f)
+                    }
+                }
+                continue
+            }
             if (seconds >= settings.supply.residenceSeconds) {
                 val count = if (settings.supply.maxItems <= settings.supply.minItems) {
                     settings.supply.minItems

@@ -1,7 +1,7 @@
 package com.luminolcraft.speedRunMatch.team
 
 import com.luminolcraft.speedRunMatch.config.Settings
-import java.util.UUID
+import java.util.*
 
 class TeamManager(private val settings: Settings) {
 

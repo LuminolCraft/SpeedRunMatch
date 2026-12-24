@@ -1,7 +1,7 @@
 package com.luminolcraft.speedRunMatch.game
 
 import org.bukkit.Location
-import java.util.UUID
+import java.util.*
 
 data class MatchPlayer(
     val uuid: UUID,

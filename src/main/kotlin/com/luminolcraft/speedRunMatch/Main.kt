@@ -6,11 +6,7 @@ import com.luminolcraft.speedRunMatch.config.Lang
 import com.luminolcraft.speedRunMatch.config.Settings
 import com.luminolcraft.speedRunMatch.data.Database
 import com.luminolcraft.speedRunMatch.data.StatsRepository
-import com.luminolcraft.speedRunMatch.event.ChatListener
-import com.luminolcraft.speedRunMatch.event.EntityListener
-import com.luminolcraft.speedRunMatch.event.InventoryListener
-import com.luminolcraft.speedRunMatch.event.PlayerListener
-import com.luminolcraft.speedRunMatch.event.WorldListener
+import com.luminolcraft.speedRunMatch.event.*
 import com.luminolcraft.speedRunMatch.game.MatchManager
 import com.luminolcraft.speedRunMatch.game.PlayerManager
 import com.luminolcraft.speedRunMatch.item.LobbyItems
@@ -23,7 +19,6 @@ import com.luminolcraft.speedRunMatch.team.TeamManager
 import com.luminolcraft.speedRunMatch.world.WorldManager
 import org.bukkit.plugin.java.JavaPlugin
 import java.io.File
-import java.util.concurrent.Executor
 
 class Main : JavaPlugin() {
 

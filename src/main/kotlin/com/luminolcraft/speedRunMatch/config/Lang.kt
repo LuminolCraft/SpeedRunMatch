@@ -227,6 +227,7 @@ class Lang(private val logger: Logger, private val configFile: File) {
             "supply.claimed" to "<gradient:#FFD700:#FFA500><player> 领取了补给！</gradient>",
             "supply.entered" to "<green><player> 已抵达补给点，开始驻留计时。</green>",
             "supply.arrived" to "<green>你已抵达补给点，累计驻留 <white><seconds></white> 秒。</green>",
+            "supply.residence-actionbar" to "<yellow>坚持 <seconds> 秒后即可拿到补给</yellow>",
             "supply.skipped" to "<gray>上一份补给尚未领取，本次跳过。</gray>",
 
             "world.preparing" to "<gray>正在准备比赛世界……</gray>",
